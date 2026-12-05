@@ -55,10 +55,7 @@ class HomeActivity : Activity(), HomeView.Host {
     private var musicLoading: String? = null
     private var isUp = false
 
-    private var battery = 100
-    private var charging = false
-    private var net = HomeView.NET_NONE
-    private var netLevel = 0
+    private lateinit var status: StatusSource
 
     private var sensorManager: SensorManager? = null
     private var gravity: Sensor? = null
@@ -91,19 +88,10 @@ class HomeActivity : Activity(), HomeView.Host {
         reloadApps()
         launcherApps.registerCallback(appsCallback, main)
 
-        registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        registerReceiver(timeReceiver, IntentFilter().apply {
-            addAction(Intent.ACTION_TIME_TICK)
-            addAction(Intent.ACTION_TIME_CHANGED)
-            addAction(Intent.ACTION_TIMEZONE_CHANGED)
-            addAction(Intent.ACTION_DATE_CHANGED)
-        })
-        runCatching {
-            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(netCallback, main)
-        }
+        status = StatusSource(this, view)
+        status.start()
         sensorManager = getSystemService(SensorManager::class.java)
         gravity = sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
-        pushStatus()
     }
 
     override fun onResume() {
@@ -112,7 +100,7 @@ class HomeActivity : Activity(), HomeView.Host {
         applyPrefs()
         if (!prefs.layoutInitialized) reloadApps()
         hideStatusBar()
-        pushStatus()
+        status.push()
         startSensors()
         view.setRunning(true)
         view.onReturn()
@@ -152,9 +140,7 @@ class HomeActivity : Activity(), HomeView.Host {
     override fun onDestroy() {
         super.onDestroy()
         runCatching { launcherApps.unregisterCallback(appsCallback) }
-        runCatching { unregisterReceiver(batteryReceiver) }
-        runCatching { unregisterReceiver(timeReceiver) }
-        runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(netCallback) }
+        status.stop()
         io.shutdown()
         bg.shutdown()
         bgm.stop()
@@ -258,57 +244,6 @@ class HomeActivity : Activity(), HomeView.Host {
                 view.updateAvailable = prefs.latestSeen > Updater.currentVersion(this)
             }
         }
-    }
-
-    // ------------------------------------------------------------------ status
-
-    private fun pushStatus() {
-        val now = Date()
-        val loc = Locale.getDefault()
-        val time = DateFormat.format(if (DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm", now).toString()
-        val dShort = DateFormat.format(DateFormat.getBestDateTimePattern(loc, "ddMM") + " (EEE)", now).toString()
-        val dLong = DateFormat.format(DateFormat.getBestDateTimePattern(loc, "EEEEdMMMM"), now).toString()
-        if (net == HomeView.NET_CELL) netLevel = cellLevel()
-        view.setStatus(time, dShort, dLong, battery, charging, net, netLevel)
-    }
-
-    private fun cellLevel(): Int = runCatching {
-        getSystemService(TelephonyManager::class.java)?.signalStrength?.level ?: 0
-    }.getOrDefault(0)
-
-    private val batteryReceiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) {
-            val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
-            if (level >= 0 && scale > 0) battery = level * 100 / scale
-            val st = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-            charging = st == BatteryManager.BATTERY_STATUS_CHARGING
-            pushStatus()
-        }
-    }
-
-    private val timeReceiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) = pushStatus()
-    }
-
-    private val netCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-            when {
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> {
-                    net = HomeView.NET_WIFI
-                    val rssi = caps.signalStrength
-                    netLevel = if (rssi == NetworkCapabilities.SIGNAL_STRENGTH_UNSPECIFIED) 3 else {
-                        val wm = getSystemService(WifiManager::class.java)
-                        val max = wm.maxSignalLevel.coerceAtLeast(1)
-                        (wm.calculateSignalLevel(rssi) * 3 + max / 2) / max
-                    }
-                }
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> { net = HomeView.NET_CELL; netLevel = cellLevel() }
-                else -> { net = HomeView.NET_CELL; netLevel = cellLevel() }
-            }
-            pushStatus()
-        }
-        override fun onLost(network: Network) { net = HomeView.NET_NONE; netLevel = 0; pushStatus() }
     }
 
     // ------------------------------------------------------------------ tilt (fake 3D)

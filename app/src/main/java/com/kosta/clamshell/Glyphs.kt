@@ -24,6 +24,15 @@ object Glyphs {
     const val GEAR = 12
     const val BOLT = 13
     const val CLOCK = 14
+    const val PALETTE = 15
+    const val MUSIC = 16
+    const val GRID = 17
+    const val LOCK = 18
+    const val DOWNLOAD = 19
+    const val STAR = 20
+    const val BACK = 21
+    const val SHELL = 22
+    const val CHECK = 23
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val hole = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -120,6 +129,72 @@ object Glyphs {
                 c.drawCircle(12f, 12f, 2.9f, hole)
             }
             BOLT -> c.drawPath(svg(P_BOLT), fill)
+            PALETTE -> {
+                val pal = Path()
+                pal.moveTo(12f, 3f)
+                pal.cubicTo(6.5f, 3f, 2.5f, 7f, 2.5f, 12f)
+                pal.cubicTo(2.5f, 17f, 6.5f, 21f, 11.5f, 21f)
+                pal.cubicTo(13.2f, 21f, 13.6f, 19.6f, 12.8f, 18.4f)
+                pal.cubicTo(12f, 17.2f, 12.6f, 15.6f, 14.2f, 15.6f)
+                pal.lineTo(16.5f, 15.6f)
+                pal.cubicTo(19.3f, 15.6f, 21.5f, 13.6f, 21.5f, 10.8f)
+                pal.cubicTo(21.5f, 6.4f, 17.3f, 3f, 12f, 3f)
+                pal.close()
+                c.drawPath(pal, fill)
+                c.drawCircle(7.3f, 11.4f, 1.6f, hole); c.drawCircle(9.8f, 7.3f, 1.6f, hole)
+                c.drawCircle(14.6f, 7.1f, 1.6f, hole); c.drawCircle(17.6f, 10.6f, 1.6f, hole)
+            }
+            MUSIC -> {
+                c.drawCircle(7.5f, 17.5f, 3.2f, fill); c.drawCircle(17f, 15.5f, 3.2f, fill)
+                r.set(9.2f, 4f, 10.7f, 17.5f); c.drawRect(r, fill)
+                r.set(18.7f, 2.2f, 20.2f, 15.5f); c.drawRect(r, fill)
+                val beam = Path(); beam.moveTo(9.2f, 4f); beam.lineTo(20.2f, 2f); beam.lineTo(20.2f, 5.6f); beam.lineTo(9.2f, 7.6f); beam.close()
+                c.drawPath(beam, fill)
+            }
+            GRID -> {
+                for (i in 0..1) for (j in 0..1) { r.set(3.5f + i * 9f, 3.5f + j * 9f, 11.5f + i * 9f, 11.5f + j * 9f); c.drawRoundRect(r, 2f, 2f, fill) }
+            }
+            LOCK -> {
+                stroke.strokeWidth = 2.4f
+                r.set(7.2f, 3f, 16.8f, 13f); c.drawArc(r, 180f, 180f, false, stroke)
+                c.drawLine(7.2f, 8f, 7.2f, 11f, stroke); c.drawLine(16.8f, 8f, 16.8f, 11f, stroke)
+                r.set(4.5f, 10.5f, 19.5f, 21f); c.drawRoundRect(r, 2.4f, 2.4f, fill)
+                c.drawCircle(12f, 15f, 1.8f, hole)
+                r.set(11.2f, 15f, 12.8f, 18.3f); c.drawRect(r, hole)
+            }
+            DOWNLOAD -> {
+                stroke.strokeWidth = 2.6f
+                c.drawLine(12f, 3f, 12f, 14.5f, stroke)
+                c.drawLine(7f, 10f, 12f, 15f, stroke); c.drawLine(17f, 10f, 12f, 15f, stroke)
+                c.drawLine(4f, 16.5f, 4f, 20f, stroke); c.drawLine(4f, 20f, 20f, 20f, stroke); c.drawLine(20f, 20f, 20f, 16.5f, stroke)
+            }
+            STAR -> {
+                val st = Path()
+                for (i in 0 until 10) {
+                    val a = -Math.PI / 2 + i * Math.PI / 5
+                    val rr = if (i % 2 == 0) 9.5 else 4.2
+                    val x = (12 + cos(a) * rr).toFloat(); val y = (12.6 + sin(a) * rr).toFloat()
+                    if (i == 0) st.moveTo(x, y) else st.lineTo(x, y)
+                }
+                st.close(); c.drawPath(st, fill)
+            }
+            BACK -> {
+                stroke.strokeWidth = 2.8f
+                c.drawLine(9f, 6f, 3.5f, 11.5f, stroke); c.drawLine(3.5f, 11.5f, 9f, 17f, stroke)
+                val bp = Path(); bp.moveTo(3.5f, 11.5f); bp.lineTo(15f, 11.5f); bp.cubicTo(19f, 11.5f, 20.5f, 14f, 20.5f, 16.5f); bp.lineTo(20.5f, 19f)
+                c.drawPath(bp, stroke)
+            }
+            SHELL -> {
+                r.set(5f, 2.5f, 19f, 11f); c.drawRoundRect(r, 2f, 2f, fill)
+                r.set(7f, 4.3f, 17f, 9.4f); c.drawRect(r, hole)
+                r.set(4f, 11.8f, 20f, 13.2f); c.drawRoundRect(r, 0.7f, 0.7f, fill)
+                r.set(5f, 14f, 19f, 21.5f); c.drawRoundRect(r, 2f, 2f, fill)
+                r.set(9f, 15.3f, 15f, 19.6f); c.drawRect(r, hole)
+            }
+            CHECK -> {
+                stroke.strokeWidth = 3f
+                c.drawLine(4.5f, 12.5f, 9.5f, 17.5f, stroke); c.drawLine(9.5f, 17.5f, 19.5f, 6.5f, stroke)
+            }
             CLOCK -> {
                 stroke.strokeWidth = 2f
                 c.drawCircle(12f, 12f, 9f, stroke)

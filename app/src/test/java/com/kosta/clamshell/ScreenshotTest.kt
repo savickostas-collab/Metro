@@ -112,7 +112,7 @@ class ScreenshotTest {
     }
 
     @Test fun themes() {
-        for ((i, t) in Themes.BUILTIN.drop(3).withIndex()) {
+        for ((i, t) in Themes.BUILTIN.filter { it !is BasicTheme }.withIndex()) {
             shotTheme("6_theme_${t.id}", (i * 3 + 1) % Style.SHELLS.size, t, 4) { it.debugSelect("Spotify") }
         }
     }
@@ -139,6 +139,77 @@ class ScreenshotTest {
         org.junit.Assert.assertTrue(t is ImportedTheme)
         shotTheme("8_imported_theme", 0, t, 4) { it.debugSelect("Viber") }
         shotTheme("8b_imported_clock", 3, t, 4) { it.debugSettle() }
+    }
+
+    private fun render(name: String, v: ConsoleView, setup: () -> Unit = {}) {
+        v.setInsets((24 * 2.8125f).toInt(), (16 * 2.8125f).toInt())
+        v.setStatus("12:09", "05/12 (Sat)", "Saturday, 5 December", 76, false, ConsoleView.NET_WIFI, 3)
+        val w = 1080; val h = 2316
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+        v.layout(0, 0, w, h)
+        setup()
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        v.draw(Canvas(bmp))
+        val dir = File(System.getProperty("user.dir"), "build/shots").apply { mkdirs() }
+        FileOutputStream(File(dir, "$name.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private class FakeSettingsHost : SettingsView.Host {
+        override fun sfx(id: Int) {}
+        override fun close() {}
+        override fun applyLook() {}
+        override fun importThemes() {}
+        override fun findThemes() {}
+        override fun openHomeSettings() {}
+        override fun requestOverlay() {}
+        override fun requestNotifAccess() {}
+        override fun previewLock() {}
+        override fun lockChanged() {}
+        override fun checkUpdates() {}
+        override fun installUpdate() {}
+        override fun sortIcons() {}
+        override fun deleteTheme(t: ImportedTheme) {}
+        override fun systemDark() = false
+        override fun overlayAllowed() = false
+        override fun notifAllowed() = true
+        override fun installedBuild() = 10
+    }
+
+    @Test fun settingsPages() {
+        val act = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val prefs = Prefs(act)
+        prefs.themeId = "basic_lightblue"
+        for ((i, page) in SettingsView.Page.values().withIndex()) {
+            val v = SettingsView(act, prefs, FakeSettingsHost())
+            v.applyTheme(Style.SHELLS[if (page == SettingsView.Page.THEMES) 3 else 1], Themes.resolve(act, prefs.themeId), false, false)
+            render("9_settings_${i}_${page.name.lowercase()}", v) {
+                if (page != SettingsView.Page.MAIN) v.open(page)
+                v.updateStatus = "Build 12 is available!"; v.updateBuild = 12
+                v.debugHover(if (page == SettingsView.Page.MAIN) 0 else -1)
+            }
+        }
+        val v = SettingsView(act, prefs, FakeSettingsHost())
+        v.applyTheme(Style.SHELLS[5], Themes.resolve(act, "starry"), false, false)
+        render("9_settings_modal", v) { v.open(SettingsView.Page.HOME); v.debugHover(-1); v.debugModal("Put every icon back in alphabetical order? Your arrangement will be lost.") }
+    }
+
+    private class FakeLockHost : LockView.Host { override fun unlock() {}; override fun sfx(id: Int) {} }
+
+    @Test fun lockScreen() {
+        val act = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val apps = makeApps()
+        for ((n, t) in listOf("lock_aqua" to "aqua", "lock_red" to "basic_red")) {
+            val v = LockView(act, FakeLockHost())
+            v.applyTheme(Style.SHELLS[if (t == "aqua") 0 else 2], Themes.resolve(act, t), false, false)
+            render("10_$n", v) {
+                v.alarmText = "07:00"
+                v.notifs = if (t == "aqua") listOf(
+                    LockView.NotifRow("Discord", 3, apps["Discord"]!!.icon),
+                    LockView.NotifRow("Viber", 1, apps["Viber"]!!.icon),
+                    LockView.NotifRow("Gmail", 12, apps["Gmail"]!!.icon)) else emptyList()
+                v.debugSettle()
+            }
+        }
     }
 
     @Test fun pearl() = shot("5_pearl_dragging_grid", 3, false, 3) {

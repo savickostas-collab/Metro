@@ -14,6 +14,11 @@ Plain Kotlin + framework Views, no libraries.
   background and original background music synthesised on the phone.
 - **Real 3DS themes**: Settings › Import 3DS theme. Pick a Theme Plaza `.zip`, or `body_LZ.bin` + `BGM.bcstm`.
   Top/bottom textures (static and scrolling), cursor and icon-frame colours and the looping BGM are used.
+- 3DS-style System Settings: dual-screen menus with descriptions on the top screen; theme changes apply live.
+- Basic colour themes (red, pink, orange, yellow, green, light blue, blue, purple, brown) like the 3DS.
+- Optional 3DS-style lock screen (Settings › Lock Screen): clock on top, notification summary and
+  "Touch the screen to open" below. It shows over the normal lock screen, which still asks for your
+  PIN/fingerprint. Needs "appear over other apps"; notification access is optional.
 - Self-updater: checks this repo's `clamshell-v<build>` releases.
 
 ## Build

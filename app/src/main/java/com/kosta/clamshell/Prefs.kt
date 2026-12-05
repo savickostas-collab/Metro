@@ -41,6 +41,10 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("latestSeen", 0)
         set(v) = sp.edit().putInt("latestSeen", v).apply()
 
+    var lockScreen: Boolean
+        get() = sp.getBoolean("lockScreen", false)
+        set(v) = sp.edit().putBoolean("lockScreen", v).apply()
+
     var sounds: Boolean
         get() = sp.getBoolean("sounds", true)
         set(v) = sp.edit().putBoolean("sounds", v).apply()

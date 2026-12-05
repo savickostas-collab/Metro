@@ -151,6 +151,28 @@ class BasicTheme(id: String, name: String, private val mode: Int) : HomeTheme(id
     }
 }
 
+/** The 3DS's coloured "Basic" themes: a tinted HOME Menu with the same layout. */
+class BasicColorTheme(id: String, name: String, private val base: Int) : HomeTheme(id, name) {
+    override val music = MusicSynth.HOME
+    override fun palette(systemDark: Boolean): Palette {
+        fun w(f: Float) = Style.mix(base, Color.WHITE, f)
+        fun k(f: Float) = Style.mix(base, 0xFF101418.toInt(), f)
+        return Style.LIGHT.copy(
+            topA = w(0.86f), topB = w(0.5f), pattern = Style.alpha(k(0.3f), 0.09f),
+            botA = w(0.9f), botB = w(0.72f), dots = Style.alpha(k(0.3f), 0.12f),
+            statusBg = 0xB3FFFFFF.toInt(), statusText = k(0.7f),
+            text = k(0.78f), subtext = k(0.45f),
+            frameTop = Color.WHITE, frameBot = w(0.9f), frameEdge = Style.mix(w(0.55f), 0xFF8A949E.toInt(), 0.35f),
+            emptyTop = w(0.62f), emptyBot = w(0.8f), emptyEdge = w(0.5f),
+            stripTop = w(0.95f), stripBot = w(0.72f), stripLine = w(0.35f),
+            btnTop = Color.WHITE, btnBot = w(0.8f), btnEdge = w(0.35f), glyph = k(0.55f),
+            track = w(0.6f), thumbTop = Color.WHITE, thumbBot = w(0.75f), thumbEdge = w(0.3f),
+            plate = 0xF2FFFFFF.toInt(), zone = 0xB3FFFFFF.toInt(), zoneEdge = w(0.3f),
+            accent = k(0.12f),
+        )
+    }
+}
+
 class AquaTheme : HomeTheme("aqua", "Aqua Bubbles") {
     override val music = MusicSynth.AQUA
     override val animatedTop = true
@@ -610,6 +632,15 @@ object Themes {
         BasicTheme("basic", "Basic", 0),
         BasicTheme("basic_white", "Basic White", 1),
         BasicTheme("basic_black", "Basic Black", 2),
+        BasicColorTheme("basic_red", "Basic Red", 0xFFE8424B.toInt()),
+        BasicColorTheme("basic_pink", "Basic Pink", 0xFFF27BA8.toInt()),
+        BasicColorTheme("basic_orange", "Basic Orange", 0xFFF5962A.toInt()),
+        BasicColorTheme("basic_yellow", "Basic Yellow", 0xFFEBBE1A.toInt()),
+        BasicColorTheme("basic_green", "Basic Green", 0xFF58B64C.toInt()),
+        BasicColorTheme("basic_lightblue", "Basic Light Blue", 0xFF36B4E5.toInt()),
+        BasicColorTheme("basic_blue", "Basic Blue", 0xFF3B69D6.toInt()),
+        BasicColorTheme("basic_purple", "Basic Purple", 0xFF8A5BD0.toInt()),
+        BasicColorTheme("basic_brown", "Basic Brown", 0xFF98683F.toInt()),
         AquaTheme(), SunsetTheme(), StarryTheme(), SakuraTheme(), ChipTheme(),
     )
 
