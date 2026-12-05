@@ -17,7 +17,7 @@ import java.io.File
 /** Hosts the 3DS-style [SettingsView] and does the things only an activity can. */
 class SettingsActivity : Activity(), SettingsView.Host {
 
-    companion object { private const val REQ_IMPORT = 41 }
+    companion object { private const val REQ_IMPORT = 41; private const val REQ_SOUNDS = 42 }
 
     private lateinit var prefs: Prefs
     private lateinit var view: SettingsView
@@ -73,7 +73,10 @@ class SettingsActivity : Activity(), SettingsView.Host {
 
     override fun applyLook() {
         val shell = Style.SHELLS[prefs.shell]
-        view.applyTheme(shell, Themes.resolve(this, prefs.themeId), systemDark(), prefs.tilt)
+        val theme = Themes.resolve(this, prefs.themeId)
+        view.applyTheme(shell, theme, systemDark(), prefs.tilt)
+        sounds.enabled = prefs.sounds
+        sounds.setOverrides(SfxPacks.resolve(this, theme, prefs.themeSfx))
         window.insetsController?.setSystemBarsAppearance(
             if (shell.isLight) WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS else 0,
             WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
@@ -129,6 +132,47 @@ class SettingsActivity : Activity(), SettingsView.Host {
         view.refresh()
     }
 
+    // ------------------------------------------------------------------ custom sounds
+
+    override fun customSounds(): List<String> =
+        SfxPacks.custom(this).keys.sorted().map { Sfx.NAMES[it]!![0] }
+
+    override fun clearSounds() {
+        SfxPacks.clearCustom(this)
+        applyLook(); view.refresh()
+    }
+
+    override fun importSounds() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        runCatching { @Suppress("DEPRECATION") startActivityForResult(i, REQ_SOUNDS) }
+            .onFailure { Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun importSoundUris(uris: List<Uri>) {
+        Thread {
+            val files = LinkedHashMap<String, ByteArray>()
+            for (u in uris) {
+                val name = runCatching {
+                    contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                }.getOrNull() ?: u.lastPathSegment ?: continue
+                val bytes = runCatching { contentResolver.openInputStream(u)!!.use { it.readBytes() } }.getOrNull() ?: continue
+                if (ThemeStore.isZip(bytes)) runCatching { ThemeStore.unzipInto(bytes, "pack", files) } else files[name] = bytes
+            }
+            val n = runCatching { SfxPacks.importCustom(this, files) }.getOrDefault(0)
+            runOnUiThread {
+                if (n == 0) AlertDialog.Builder(this).setTitle("No sounds matched")
+                    .setMessage("Name the files after the sound they replace: select, launch, back, button, tick, drag, drop, return or error (for example select.wav).")
+                    .setPositiveButton("OK", null).show()
+                else { Toast.makeText(this, "Using $n of your sounds", Toast.LENGTH_SHORT).show(); applyLook(); sfx(Sfx.SELECT) }
+                view.refresh()
+            }
+        }.start()
+    }
+
     // ------------------------------------------------------------------ theme import
 
     override fun importThemes() {
@@ -144,11 +188,12 @@ class SettingsActivity : Activity(), SettingsView.Host {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_IMPORT || resultCode != RESULT_OK || data == null) return
+        if ((requestCode != REQ_IMPORT && requestCode != REQ_SOUNDS) || resultCode != RESULT_OK || data == null) return
         val uris = ArrayList<Uri>()
         data.clipData?.let { cd -> for (k in 0 until cd.itemCount) uris.add(cd.getItemAt(k).uri) }
         if (uris.isEmpty()) data.data?.let { uris.add(it) }
         if (uris.isEmpty()) return
+        if (requestCode == REQ_SOUNDS) { importSoundUris(uris); return }
         Toast.makeText(this, "Importing…", Toast.LENGTH_SHORT).show()
         Thread {
             val r = runCatching { ThemeStore.importUris(this, uris) }

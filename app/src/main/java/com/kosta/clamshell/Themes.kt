@@ -543,6 +543,17 @@ class ImportedTheme(val dir: File, private val meta: JSONObject) :
     private val botBmp: Bitmap? by lazy { load("bottom.png") }
     private val extBmp: Bitmap? by lazy { load("ext.png") }
     val previewFile get() = File(dir, "preview.png")
+    val hasSfx get() = (dir.listFiles() ?: emptyArray()).any { it.name.startsWith("sfx_") }
+
+    /** The theme's own sound effects, by event id. */
+    fun sfxFiles(): Map<Int, File> {
+        val out = HashMap<Int, File>()
+        for (f in dir.listFiles() ?: emptyArray()) {
+            if (!f.name.startsWith("sfx_")) continue
+            f.nameWithoutExtension.removePrefix("sfx_").toIntOrNull()?.let { out[it] = f }
+        }
+        return out
+    }
 
     private fun load(n: String): Bitmap? = File(dir, n).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
     private fun colors(k: String): IntArray? = meta.optJSONArray(k)?.let { a -> IntArray(a.length()) { a.getInt(it) } }
@@ -765,6 +776,15 @@ object ThemeStore {
             body.bottom?.let { savePng(it, File(dir, "bottom.png")) }
             body.topExt?.let { savePng(it, File(dir, "ext.png")) }
             if (bgmOk) File(dir, "bgm.bcstm").writeBytes(bgm!!)
+            // theme sound effects: 3DS slot -> our event
+            val slotToEvent = mapOf(0 to Sfx.SELECT, 1 to Sfx.LAUNCH, 2 to Sfx.PICK, 3 to Sfx.BACK, 4 to Sfx.BUTTON, 7 to Sfx.RETURN)
+            for ((slot, cwav) in body.sfx) {
+                val ev = slotToEvent[slot] ?: continue
+                runCatching {
+                    val pcm = ThemeFormat.decodeCwav(cwav)
+                    Sfx.writeWav(File(dir, "sfx_$ev.wav"), pcm.data, pcm.channels, pcm.rate)
+                }
+            }
             if (preview != null) File(dir, "preview.png").writeBytes(preview)
             val lum = body.bottom?.averageLuma()
                 ?: body.bottomInner?.let { lumOf(it[1]) }

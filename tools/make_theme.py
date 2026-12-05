@@ -68,6 +68,53 @@ for yy in range(0, 240, 24):
 top_tex = encode565(top, 512, 256)
 bot_tex = encode565(bot, 512, 256)
 
+# --- CWAV sound effects (DSP-ADPCM with zero coefficients: sample = nibble * scale) ---
+def make_cwav(freq, n, rate=32730):
+    frames = (n + 13) // 14
+    data = bytearray(); expect = []
+    k = 0
+    for fr in range(frames):
+        chunk = [int(9000 * math.sin(2 * math.pi * freq * (k + i) / rate) * math.exp(-(k + i) / (n / 3))) for i in range(14)]
+        k += 14
+        peak = max(1, max(abs(v) for v in chunk))
+        sh = 0
+        while sh < 12 and peak / (1 << sh) > 7: sh += 1
+        scale = 1 << sh
+        nibs = [max(-8, min(7, int(round(v / scale)))) for v in chunk]
+        data.append((0 << 4) | sh)
+        for a, b in zip(nibs[0::2], nibs[1::2]): data.append(((a & 0xF) << 4) | (b & 0xF))
+        for v in nibs: expect.append(v * scale)
+    expect = expect[:n]
+    info = bytearray(0x1C)
+    info[0:4] = b"INFO"; info[8] = 2; info[9] = 0
+    struct.pack_into("<III", info, 0x0C, rate, 0, n)
+    table = bytearray(struct.pack("<I", 1)) + struct.pack("<HHI", 0x7100, 0, 0x0C)
+    chnf = bytearray(struct.pack("<HHIHHII", 0x1F00, 0, 0x18, 0x0300, 0, 0x14, 0))
+    adpcm = bytearray(0x30)
+    blob_info = info + table + chnf + adpcm
+    struct.pack_into("<I", blob_info, 4, len(blob_info))
+    datab = bytearray(b"DATA") + struct.pack("<I", 0) + bytes(0x18) + data
+    struct.pack_into("<I", datab, 4, len(datab))
+    hdr = bytearray(0x40)
+    hdr[0:4] = b"CWAV"; hdr[4:6] = b"\xff\xfe"
+    struct.pack_into("<HI", hdr, 6, 0x40, 0x02010000)
+    info_off = 0x40; data_off = info_off + len(blob_info)
+    total = data_off + len(datab)
+    struct.pack_into("<IHH", hdr, 0x0C, total, 2, 0)
+    struct.pack_into("<HHII", hdr, 0x14, 0x7000, 0, info_off, len(blob_info))
+    struct.pack_into("<HHII", hdr, 0x20, 0x7001, 0, data_off, len(datab))
+    return bytes(hdr + blob_info + datab), expect
+
+cw_cursor, exp_cursor = make_cwav(1500, 2400)
+cw_launch, _ = make_cwav(700, 5000)
+open(os.path.join(out, "cursor.bcwav"), "wb").write(cw_cursor)
+with open(os.path.join(out, "cursor_expect.txt"), "w") as fh: fh.write(",".join(map(str, exp_cursor)))
+sfx_block = bytearray(struct.pack("<ii", 2, 0x64))
+for kind in range(8):
+    if kind == 4: sfx_block += bytes(44)
+    blob = cw_cursor if kind == 0 else (cw_launch if kind == 1 else b"")
+    sfx_block += struct.pack("<ii", len(blob), 0x50 if blob else 1) + blob
+
 # --- body -----------------------------------------------------------------
 HDR = 0xD0
 cursor = bytes([20, 120, 220, 60, 170, 255, 170, 225, 255, 200, 240, 255])  # dark, main, light, glow
@@ -76,7 +123,8 @@ off_cursor = HDR
 off_file = off_cursor + len(cursor)
 off_top = (off_file + len(file_) + 0x7F) & ~0x7F
 off_bot = off_top + len(top_tex)
-size = off_bot + len(bot_tex)
+off_sfx = off_bot + len(bot_tex)
+size = off_sfx + len(sfx_block)
 body = bytearray(size)
 struct.pack_into("<I", body, 0x00, 1)
 body[0x05] = 1
@@ -88,6 +136,8 @@ body[off_cursor:off_cursor + len(cursor)] = cursor
 body[off_file:off_file + len(file_)] = file_
 body[off_top:off_top + len(top_tex)] = top_tex
 body[off_bot:off_bot + len(bot_tex)] = bot_tex
+struct.pack_into("<III", body, 0xB8, 1, len(sfx_block), off_sfx)
+body[off_sfx:off_sfx + len(sfx_block)] = sfx_block
 
 # literal-only LZ11 stream (valid; the real-file test covers back-references)
 lz = bytearray([0x11]) + struct.pack("<I", size)[:3]

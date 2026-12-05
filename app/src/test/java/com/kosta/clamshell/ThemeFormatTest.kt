@@ -62,5 +62,13 @@ class ThemeFormatTest {
         val expectBot = File(samples, "synthetic/bot_expect.txt").readLines().map { it.split(",").map(String::toInt) }
         for ((x, y, c) in expectBot) assertEquals("bot $x,$y", c, bot.argb[y * bot.w + x] and 0xFFFFFF)
         assertTrue(body.cursor != null && body.file != null)
+        // sound effects block: cursor (slot 0) and launch (slot 1)
+        assertEquals(setOf(0, 1), body.sfx.keys)
+        val pcm = ThemeFormat.decodeCwav(body.sfx[0]!!)
+        val exp = File(samples, "synthetic/cursor_expect.txt").readText().split(",").map { it.trim().toInt() }
+        assertEquals(exp.size, pcm.frames)
+        assertEquals(32730, pcm.rate)
+        for (i in exp.indices) assertEquals("sample $i", exp[i], pcm.data[i].toInt())
+        println("CWAV ok: ${pcm.frames} samples")
     }
 }

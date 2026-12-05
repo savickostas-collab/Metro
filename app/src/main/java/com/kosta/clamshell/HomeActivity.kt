@@ -162,6 +162,7 @@ class HomeActivity : Activity(), HomeView.Host {
         view.updateAvailable = prefs.latestSeen > Updater.currentVersion(this)
         bgm.setVolume(prefs.musicVolume / 100f * 0.8f)
         sounds.enabled = prefs.sounds
+        sounds.setOverrides(SfxPacks.resolve(this, theme, prefs.themeSfx))
         window.insetsController?.setSystemBarsAppearance(
             if (shell.isLight) WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS or WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS else 0,
             WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS or WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS

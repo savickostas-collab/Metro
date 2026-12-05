@@ -135,6 +135,7 @@ class ScreenshotTest {
         org.junit.Assert.assertEquals(1, r.imported.size)
         org.junit.Assert.assertEquals("Twilight Hills", r.imported[0].name)
         org.junit.Assert.assertTrue(r.imported[0].hasBgm)
+        org.junit.Assert.assertEquals(setOf(Sfx.SELECT, Sfx.LAUNCH), r.imported[0].sfxFiles().keys)
         val t = Themes.resolve(ctx, r.imported[0].id)
         org.junit.Assert.assertTrue(t is ImportedTheme)
         shotTheme("8_imported_theme", 0, t, 4) { it.debugSelect("Viber") }
@@ -173,6 +174,9 @@ class ScreenshotTest {
         override fun overlayAllowed() = false
         override fun notifAllowed() = true
         override fun installedBuild() = 10
+        override fun importSounds() {}
+        override fun clearSounds() {}
+        override fun customSounds() = listOf("select", "launch")
     }
 
     @Test fun settingsPages() {

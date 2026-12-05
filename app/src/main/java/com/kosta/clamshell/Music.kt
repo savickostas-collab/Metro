@@ -452,47 +452,41 @@ object MusicLibrary {
     }
 }
 
-/** Gapless looping streamer with fades. */
+/** Gapless looping streamer with fades. Each track runs in its own session, so switching
+ *  tracks can never leave the old one playing. */
 class BgmPlayer {
-    private val lock = Object()
-    private var thread: Thread? = null
-    @Volatile private var pcm: Pcm? = null
-    @Volatile private var wantPlaying = false
+    private inner class Session(val key: String, val pcm: Pcm) : Runnable {
+        @Volatile var stopped = false
+        @Volatile var want = true
+        val lock = Object()
+        fun wake() = synchronized(lock) { lock.notifyAll() }
+        override fun run() = loop(this)
+    }
+
+    private var session: Session? = null
     @Volatile private var volume = 0.6f
-    @Volatile private var stopFlag = false
-    @Volatile var currentKey: String? = null
-        private set
+
+    val currentKey: String? @Synchronized get() = session?.key
 
     fun setVolume(v: Float) { volume = v.coerceIn(0f, 1f) }
 
-    /** Starts (or switches to) [p]; [key] identifies the track so re-requests are no-ops. */
-    fun play(key: String, p: Pcm) {
-        synchronized(lock) {
-            if (key == currentKey && thread?.isAlive == true) { wantPlaying = true; lock.notifyAll(); return }
-            stopThread()
-            currentKey = key
-            pcm = p
-            wantPlaying = true
-            stopFlag = false
-            thread = Thread({ loop(p) }, "clamshell-bgm").apply { isDaemon = true; start() }
-        }
+    @Synchronized fun play(key: String, p: Pcm) {
+        val s = session
+        if (s != null && s.key == key && !s.stopped) { s.want = true; s.wake(); return }
+        s?.let { it.stopped = true; it.wake() }
+        val n = Session(key, p)
+        session = n
+        Thread(n, "clamshell-bgm").apply { isDaemon = true; start() }
     }
 
-    fun pause() { wantPlaying = false }
+    @Synchronized fun pause() { session?.want = false }
 
-    fun resume() { synchronized(lock) { if (thread?.isAlive == true) { wantPlaying = true; lock.notifyAll() } } }
+    @Synchronized fun resume() { session?.let { it.want = true; it.wake() } }
 
-    fun stop() { synchronized(lock) { stopThread(); currentKey = null } }
+    @Synchronized fun stop() { session?.let { it.stopped = true; it.wake() }; session = null }
 
-    private fun stopThread() {
-        val t = thread ?: return
-        stopFlag = true
-        lock.notifyAll()
-        thread = null
-        runCatching { t.join(600) }
-    }
-
-    private fun loop(p: Pcm) {
+    private fun loop(s: Session) {
+        val p = s.pcm
         val chMask = if (p.channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
         val ch = if (p.channels >= 2) 2 else 1
         val minBuf = AudioTrack.getMinBufferSize(p.rate, chMask, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(4096)
@@ -512,15 +506,14 @@ class BgmPlayer {
         val loopStart = p.loopStart.coerceIn(0, p.frames - 1)
         val loopEnd = p.loopEnd.coerceIn(loopStart + 1, p.frames)
         try {
-            while (!stopFlag) {
-                val target = if (wantPlaying) volume else 0f
-                if (!wantPlaying && gain <= 0.001f) {
+            while (!s.stopped) {
+                val target = if (s.want) volume else 0f
+                if (!s.want && gain <= 0.001f) {
                     if (playing) { track.pause(); playing = false }
-                    synchronized(lock) { while (!wantPlaying && !stopFlag) lock.wait(1000) }
+                    synchronized(s.lock) { while (!s.want && !s.stopped) s.lock.wait(1000) }
                     continue
                 }
                 if (!playing) { track.play(); playing = true }
-                // fill
                 for (i in 0 until chunkFrames) {
                     if (pos >= loopEnd) pos = loopStart
                     val base = pos * p.channels

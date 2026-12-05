@@ -160,6 +160,7 @@ class LockActivity : Activity(), LockView.Host {
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         view.applyTheme(Style.SHELLS[prefs.shell], Themes.resolve(this, prefs.themeId), dark, false)
         sounds.enabled = prefs.sounds
+        sounds.setOverrides(SfxPacks.resolve(this, Themes.resolve(this, prefs.themeId), prefs.themeSfx))
     }
 
     private fun nextAlarm(): String? = runCatching {

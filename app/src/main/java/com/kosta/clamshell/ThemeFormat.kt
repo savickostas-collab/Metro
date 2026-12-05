@@ -2,6 +2,7 @@ package com.kosta.clamshell
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.min
 
 /** Decoded audio: interleaved 16-bit PCM with loop points (in frames). */
 class Pcm(
@@ -134,6 +135,8 @@ object ThemeFormat {
         val file: IntArray?,        // dark, main, light
         val bottomInner: IntArray?, // dark, main, light
         val bottomOuter: IntArray?, // dark, main, light
+        /** Theme sound effects: kind (0 cursor, 1 launch, 2 folder, 3 close, 4-6 frame, 7 open lid) -> CWAV bytes. */
+        val sfx: Map<Int, ByteArray> = emptyMap(),
     )
 
     private fun rgbAt(b: ByteArray, off: Int): Int {
@@ -194,7 +197,26 @@ object ThemeFormat {
             topColor = (0xFF shl 24) or (pc(0) shl 16) or (pc(1) shl 8) or pc(2)
             grad = pc(3); texOp = pc(4)
         }
+        val sfx = HashMap<Int, ByteArray>()
+        if (body.size >= 0xC4 && u32(body, 0xB8) != 0L) runCatching {
+            val len = u32(body, 0xBC).toInt(); val off = u32(body, 0xC0).toInt()
+            if (off > 0 && len > 8 && off + len <= body.size) {
+                var p = off + 8
+                val end = off + len
+                for (kind in 0..7) {
+                    if (p >= end) break
+                    if (kind == 4) p += 44
+                    if (p + 8 > end) break
+                    val sz = u32(body, p).toInt(); p += 8
+                    if (sz <= 0) continue
+                    val n = min(sz, end - p)
+                    if (n > 0x40 && String(body, p, 4, Charsets.US_ASCII) == "CWAV") sfx[kind] = body.copyOfRange(p, p + n)
+                    p += n
+                }
+            }
+        }
         return Body(
+            sfx = sfx,
             bgmEnabled = bgm,
             topDraw = topDraw, topFrame = topFrame, bottomDraw = botDraw, bottomFrame = botFrame,
             top = top, topExt = topExt, bottom = bottom,
@@ -353,6 +375,60 @@ object ThemeFormat {
             else -> throw IllegalArgumentException("Unsupported BCSTM codec $codec")
         }
         return Pcm(out, channels, rate, if (loop) loopStart.coerceIn(0, total - 1) else 0, total)
+    }
+
+    // ------------------------------------------------------------------ CWAV (theme sound effects)
+
+    fun decodeCwav(f: ByteArray): Pcm {
+        require(f.size > 0x40 && String(f, 0, 4, Charsets.US_ASCII) == "CWAV") { "Not a CWAV file" }
+        require(u16(f, 4) == 0xFEFF) { "Big-endian CWAV not supported" }
+        val info = u32(f, 0x18).toInt()
+        val data = u32(f, 0x24).toInt()
+        require(String(f, info, 4, Charsets.US_ASCII) == "INFO" && String(f, data, 4, Charsets.US_ASCII) == "DATA") { "CWAV missing INFO/DATA" }
+        val codec = f[info + 0x08].toInt() and 0xFF
+        val loop = f[info + 0x09].toInt() != 0
+        val rate = u32(f, info + 0x0C).toInt()
+        val loopStart = u32(f, info + 0x10).toInt()
+        val total = u32(f, info + 0x14).toInt()
+        val chtb = info + 0x1C
+        val channels = u32(f, chtb).toInt()
+        require(channels in 1..2 && rate in 4000..96000 && total in 1..10_000_000) { "Unsupported CWAV" }
+        val out = ShortArray(total * channels)
+        for (ch in 0 until channels) {
+            val chnf = chtb + u32(f, chtb + 0x04 + ch * 8 + 0x04).toInt()
+            val chdt = data + 0x08 + u32(f, chnf + 0x04).toInt()
+            val coefOff = chnf + u32(f, chnf + 0x0C).toInt()
+            when (codec) {
+                2 -> {
+                    val coefs = IntArray(16) { s16(f, coefOff + it * 2) }
+                    var h1 = 0; var h2 = 0
+                    var written = 0
+                    var fo = chdt
+                    while (written < total && fo < f.size) {
+                        val hdr = f[fo].toInt() and 0xFF
+                        val scale = 1 shl (hdr and 0xF)
+                        val ci = ((hdr shr 4) and 0xF).coerceAtMost(7)
+                        val c1 = coefs[ci * 2]; val c2 = coefs[ci * 2 + 1]
+                        for (i in 0 until 14) {
+                            if (written >= total) break
+                            val bi = fo + 1 + i / 2
+                            val byte = if (bi < f.size) f[bi].toInt() and 0xFF else 0
+                            var nib = if (i and 1 == 0) byte shr 4 else byte and 0xF
+                            if (nib >= 8) nib -= 16
+                            var sm = (((nib * scale) shl 11) + 1024 + c1 * h1 + c2 * h2) shr 11
+                            if (sm > 32767) sm = 32767 else if (sm < -32768) sm = -32768
+                            out[written * channels + ch] = sm.toShort()
+                            h2 = h1; h1 = sm; written++
+                        }
+                        fo += 8
+                    }
+                }
+                1 -> for (i in 0 until total) { val o = chdt + i * 2; if (o + 1 < f.size) out[i * channels + ch] = s16(f, o).toShort() }
+                0 -> for (i in 0 until total) { val o = chdt + i; if (o < f.size) out[i * channels + ch] = (f[o].toInt() shl 8).toShort() }
+                else -> throw IllegalArgumentException("Unsupported CWAV codec $codec")
+            }
+        }
+        return Pcm(out, channels, rate, if (loop) loopStart else 0, total)
     }
 
     // ------------------------------------------------------------------ SMDH

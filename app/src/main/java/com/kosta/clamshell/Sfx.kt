@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
+import android.os.SystemClock
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -12,7 +13,11 @@ import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 
-/** Original UI sounds, synthesised at first launch (no audio assets shipped). */
+/**
+ * UI sounds. The built-in set is original and synthesised on first launch: short, soft,
+ * bubbly plinks in the spirit of a handheld's menu. Imported 3DS themes and the user's own
+ * files can replace any of them.
+ */
 object Sfx {
     const val SELECT = 0
     const val TICK = 1
@@ -25,26 +30,46 @@ object Sfx {
     const val RETURN = 8
     const val COUNT = 9
 
+    /** File names accepted for a custom sound pack (first name is the canonical one). */
+    val NAMES: Map<Int, List<String>> = mapOf(
+        SELECT to listOf("select", "cursor", "move"),
+        TICK to listOf("tick", "scroll"),
+        LAUNCH to listOf("launch", "open", "start"),
+        PICK to listOf("pick", "drag", "grab", "folder"),
+        DROP to listOf("drop", "place"),
+        BACK to listOf("back", "close", "cancel"),
+        NOPE to listOf("error", "nope", "invalid"),
+        BUTTON to listOf("button", "click", "tap", "frame"),
+        RETURN to listOf("return", "home", "lid", "openlid"),
+    )
+
     private const val RATE = 44100
 
-    private class Note(val at: Float, val f0: Float, val f1: Float, val dur: Float, val amp: Float, val decay: Float = 6f)
+    /** One voice: pitch glides f0 -> f1, [bright] adds a marimba-ish 4th harmonic. */
+    private class Note(val at: Float, val f0: Float, val f1: Float, val dur: Float, val amp: Float,
+                       val decay: Float = 10f, val bright: Float = 0.25f, val glide: Float = 30f)
 
     private fun notes(id: Int): List<Note> = when (id) {
-        SELECT -> listOf(Note(0f, 1568f, 1568f, 0.05f, 0.5f, 14f), Note(0.035f, 2349f, 2349f, 0.12f, 0.45f, 9f))
-        TICK -> listOf(Note(0f, 2600f, 2200f, 0.018f, 0.22f, 40f))
+        // a soft "pop": quick upward chirp settling on a woody tone
+        SELECT -> listOf(Note(0f, 900f, 1480f, 0.11f, 0.55f, decay = 26f, bright = 0.3f, glide = 90f),
+            Note(0.012f, 2960f, 2960f, 0.05f, 0.08f, decay = 60f, bright = 0f))
+        TICK -> listOf(Note(0f, 2100f, 1900f, 0.025f, 0.16f, decay = 120f, bright = 0.1f))
+        // bubbly rising run into a soft chime
         LAUNCH -> listOf(
-            Note(0f, 1047f, 1047f, 0.09f, 0.42f, 10f),
-            Note(0.05f, 1319f, 1319f, 0.09f, 0.42f, 10f),
-            Note(0.10f, 1568f, 1568f, 0.09f, 0.42f, 10f),
-            Note(0.15f, 2093f, 2093f, 0.26f, 0.45f, 6f),
-            Note(0.15f, 3136f, 3136f, 0.22f, 0.12f, 8f),
+            Note(0f, 520f, 1040f, 0.08f, 0.35f, decay = 20f, glide = 40f),
+            Note(0.06f, 1046f, 1046f, 0.18f, 0.32f, decay = 12f),
+            Note(0.10f, 1318f, 1318f, 0.2f, 0.3f, decay = 11f),
+            Note(0.14f, 1568f, 1568f, 0.35f, 0.32f, decay = 8f),
+            Note(0.14f, 2093f, 2093f, 0.35f, 0.12f, decay = 9f, bright = 0f),
         )
-        PICK -> listOf(Note(0f, 880f, 1400f, 0.09f, 0.45f, 10f))
-        DROP -> listOf(Note(0f, 1400f, 900f, 0.08f, 0.42f, 12f), Note(0.03f, 220f, 180f, 0.06f, 0.35f, 25f))
-        BACK -> listOf(Note(0f, 1175f, 1175f, 0.06f, 0.4f, 12f), Note(0.05f, 784f, 784f, 0.12f, 0.4f, 9f))
-        NOPE -> listOf(Note(0f, 330f, 330f, 0.07f, 0.4f, 10f), Note(0.07f, 262f, 262f, 0.10f, 0.4f, 10f))
-        BUTTON -> listOf(Note(0f, 1760f, 1500f, 0.035f, 0.35f, 22f))
-        RETURN -> listOf(Note(0f, 2093f, 2093f, 0.07f, 0.35f, 10f), Note(0.06f, 1568f, 1568f, 0.07f, 0.35f, 10f), Note(0.12f, 1047f, 1047f, 0.18f, 0.38f, 7f))
+        PICK -> listOf(Note(0f, 600f, 1250f, 0.12f, 0.5f, decay = 18f, glide = 35f))
+        DROP -> listOf(Note(0f, 1250f, 640f, 0.12f, 0.45f, decay = 20f, glide = 40f),
+            Note(0.02f, 180f, 120f, 0.07f, 0.35f, decay = 40f, bright = 0f))
+        BACK -> listOf(Note(0f, 1180f, 1180f, 0.07f, 0.4f, decay = 24f), Note(0.055f, 880f, 840f, 0.12f, 0.4f, decay = 18f))
+        NOPE -> listOf(Note(0f, 300f, 280f, 0.08f, 0.45f, decay = 22f, bright = 0.05f), Note(0.09f, 300f, 270f, 0.1f, 0.45f, decay = 22f, bright = 0.05f))
+        BUTTON -> listOf(Note(0f, 1300f, 1650f, 0.05f, 0.4f, decay = 45f, bright = 0.2f, glide = 120f))
+        RETURN -> listOf(Note(0f, 1568f, 1568f, 0.15f, 0.3f, decay = 12f), Note(0.07f, 1318f, 1318f, 0.15f, 0.3f, decay = 12f),
+            Note(0.14f, 1046f, 1046f, 0.3f, 0.32f, decay = 8f), Note(0.14f, 523f, 523f, 0.3f, 0.12f, decay = 9f, bright = 0f))
         else -> emptyList()
     }
 
@@ -58,13 +83,13 @@ object Sfx {
             var phase = 0.0
             for (i in 0 until len) {
                 val t = i.toFloat() / RATE
-                val f = n.f0 + (n.f1 - n.f0) * (i.toFloat() / len)
+                val g = 1f - exp(-n.glide * t)
+                val f = n.f0 + (n.f1 - n.f0) * g
                 phase += 2 * PI * f / RATE
-                val attack = (t / 0.003f).coerceAtMost(1f)
-                val release = ((len - i).toFloat() / (0.004f * RATE)).coerceAtMost(1f)
+                val attack = (t / 0.002f).coerceAtMost(1f)
+                val release = ((len - i).toFloat() / (0.005f * RATE)).coerceAtMost(1f)
                 val env = attack * release * exp(-n.decay * t)
-                // sine plus a soft octave partial for a bell-ish tone
-                val s = sin(phase) * 0.82 + sin(phase * 2) * 0.13 + sin(phase * 3) * 0.05
+                val s = sin(phase) * (1 - n.bright) + sin(phase * 4) * n.bright * exp(-t * 40) + sin(phase * 2) * 0.08
                 val idx = start + i
                 if (idx < buf.size) buf[idx] += (s * env * n.amp).toFloat()
             }
@@ -72,12 +97,12 @@ object Sfx {
         return ShortArray(buf.size) { (buf[it].coerceIn(-1f, 1f) * 30000).toInt().toShort() }
     }
 
-    fun writeWav(file: File, pcm: ShortArray) {
+    fun writeWav(file: File, pcm: ShortArray, channels: Int = 1, rate: Int = RATE) {
         val dataLen = pcm.size * 2
         val bb = ByteBuffer.allocate(44 + dataLen).order(ByteOrder.LITTLE_ENDIAN)
         bb.put("RIFF".toByteArray()); bb.putInt(36 + dataLen); bb.put("WAVE".toByteArray())
-        bb.put("fmt ".toByteArray()); bb.putInt(16); bb.putShort(1); bb.putShort(1)
-        bb.putInt(RATE); bb.putInt(RATE * 2); bb.putShort(2); bb.putShort(16)
+        bb.put("fmt ".toByteArray()); bb.putInt(16); bb.putShort(1); bb.putShort(channels.toShort())
+        bb.putInt(rate); bb.putInt(rate * 2 * channels); bb.putShort((2 * channels).toShort()); bb.putShort(16)
         bb.put("data".toByteArray()); bb.putInt(dataLen)
         for (s in pcm) bb.putShort(s)
         FileOutputStream(file).use { it.write(bb.array()) }
@@ -86,7 +111,7 @@ object Sfx {
 
 class SoundBank(private val ctx: Context) {
     private val pool: SoundPool = SoundPool.Builder()
-        .setMaxStreams(4)
+        .setMaxStreams(3)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -94,12 +119,16 @@ class SoundBank(private val ctx: Context) {
                 .build()
         ).build()
     private val ids = IntArray(Sfx.COUNT)
+    private val overrides = IntArray(Sfx.COUNT)
+    private val lastStream = IntArray(Sfx.COUNT)
+    private val lastAt = LongArray(Sfx.COUNT)
+    private var overrideKey = ""
     private val audio = ctx.getSystemService(AudioManager::class.java)
     var enabled = true
 
     init {
         Thread {
-            val dir = File(ctx.cacheDir, "sfx1").apply { mkdirs() }
+            val dir = File(ctx.cacheDir, "sfx3").apply { mkdirs() }
             for (i in 0 until Sfx.COUNT) {
                 val f = File(dir, "s$i.wav")
                 if (!f.exists()) runCatching { Sfx.writeWav(f, Sfx.render(i)) }
@@ -108,12 +137,76 @@ class SoundBank(private val ctx: Context) {
         }.start()
     }
 
-    fun play(id: Int) {
-        if (!enabled) return
-        if (audio?.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
-        val sid = ids.getOrNull(id) ?: return
-        if (sid == 0) return
-        val v = if (id == Sfx.TICK) 0.35f else 0.7f
-        pool.play(sid, v, v, 1, 0, 1f)
+    /** Replaces individual sounds with files (event id -> audio file). Cheap if unchanged. */
+    fun setOverrides(files: Map<Int, File>) {
+        val key = files.entries.sortedBy { it.key }.joinToString("|") { "${it.key}=${it.value.path}:${it.value.lastModified()}" }
+        if (key == overrideKey) return
+        overrideKey = key
+        for (i in 0 until Sfx.COUNT) {
+            if (overrides[i] != 0) { pool.unload(overrides[i]); overrides[i] = 0 }
+            files[i]?.takeIf { it.exists() }?.let { overrides[i] = pool.load(it.path, 1) }
+        }
     }
+
+    fun play(id: Int) {
+        if (!enabled || id !in 0 until Sfx.COUNT) return
+        if (audio?.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+        val sid = if (overrides[id] != 0) overrides[id] else ids[id]
+        if (sid == 0) return
+        val now = SystemClock.uptimeMillis()
+        val gap = if (id == Sfx.TICK) 75L else 45L
+        if (now - lastAt[id] < gap) return
+        lastAt[id] = now
+        // never stack the same sound on itself
+        if (lastStream[id] != 0) pool.stop(lastStream[id])
+        // a launch/return cuts off whatever small click is still ringing
+        if (id == Sfx.LAUNCH || id == Sfx.RETURN) for (k in intArrayOf(Sfx.SELECT, Sfx.TICK, Sfx.BUTTON)) if (lastStream[k] != 0) pool.stop(lastStream[k])
+        val v = when (id) { Sfx.TICK -> 0.3f; Sfx.LAUNCH, Sfx.RETURN -> 0.75f; else -> 0.65f }
+        lastStream[id] = pool.play(sid, v, v, if (id == Sfx.TICK) 0 else 1, 0, 1f)
+    }
+}
+
+/** Where replacement sounds come from: your own files first, then the theme's. */
+object SfxPacks {
+    fun customDir(ctx: Context) = File(ctx.filesDir, "sfx_custom").apply { mkdirs() }
+
+    fun custom(ctx: Context): Map<Int, File> {
+        val out = HashMap<Int, File>()
+        for (f in customDir(ctx).listFiles() ?: emptyArray()) {
+            val base = f.nameWithoutExtension.lowercase()
+            for ((id, names) in Sfx.NAMES) if (base in names && id !in out) out[id] = f
+        }
+        return out
+    }
+
+    fun resolve(ctx: Context, theme: HomeTheme, useThemeSfx: Boolean): Map<Int, File> {
+        val out = HashMap<Int, File>()
+        if (useThemeSfx && theme is ImportedTheme) out.putAll(theme.sfxFiles())
+        out.putAll(custom(ctx))
+        return out
+    }
+
+    /** Copies audio files whose names match an event (select.wav, launch.ogg, ...). Returns how many matched. */
+    fun importCustom(ctx: Context, files: Map<String, ByteArray>): Int {
+        var n = 0
+        val dir = customDir(ctx)
+        for ((path, bytes) in files) {
+            val name = path.substringAfterLast('/')
+            val base = name.substringBeforeLast('.').lowercase()
+            val ext = name.substringAfterLast('.', "").lowercase()
+            if (ext !in setOf("wav", "ogg", "mp3", "m4a", "aac", "flac", "opus", "bcwav", "cwav")) continue
+            val id = Sfx.NAMES.entries.firstOrNull { base in it.value }?.key ?: continue
+            // one file per event
+            for (old in dir.listFiles() ?: emptyArray()) if (old.nameWithoutExtension.lowercase() in Sfx.NAMES[id]!!) old.delete()
+            val canon = Sfx.NAMES[id]!![0]
+            if (ext == "bcwav" || ext == "cwav") {
+                val pcm = runCatching { ThemeFormat.decodeCwav(bytes) }.getOrNull() ?: continue
+                Sfx.writeWav(File(dir, "$canon.wav"), pcm.data, pcm.channels, pcm.rate)
+            } else File(dir, "$canon.$ext").writeBytes(bytes)
+            n++
+        }
+        return n
+    }
+
+    fun clearCustom(ctx: Context) { customDir(ctx).listFiles()?.forEach { it.delete() } }
 }

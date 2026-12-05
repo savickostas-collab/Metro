@@ -45,6 +45,9 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
         fun overlayAllowed(): Boolean
         fun notifAllowed(): Boolean
         fun installedBuild(): Int
+        fun importSounds()
+        fun clearSounds()
+        fun customSounds(): List<String>
     }
 
     enum class Page(val title: String, val glyph: Int, val desc: String) {
@@ -190,7 +193,15 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
             Page.SOUND -> {
                 toggle("Background music", Glyphs.MUSIC, "Plays the theme's music on the HOME screen.", listOf("On", "Off"), onOff(prefs.music)) { prefs.music = it == 0 }
                 items.add(Item(K_SLIDER, "Music volume", "How loud the background music plays.", Glyphs.MUSIC, value = prefs.musicVolume) { prefs.musicVolume = it })
-                toggle("Sound effects", Glyphs.BELL, "Little sounds when you touch icons and buttons.", listOf("On", "Off"), onOff(prefs.sounds)) { prefs.sounds = it == 0 }
+                toggle("Sound effects", Glyphs.BELL, "Little sounds when you touch icons and buttons.", listOf("On", "Off"), onOff(prefs.sounds)) { prefs.sounds = it == 0; host.applyLook() }
+                toggle("Theme sound effects", Glyphs.PALETTE, "Imported 3DS themes that come with their own sound effects use them instead of the built-in ones.",
+                    listOf("Use them", "Built-in"), if (prefs.themeSfx) 0 else 1) { prefs.themeSfx = it == 0; host.applyLook() }
+                val mine = host.customSounds()
+                if (mine.isNotEmpty()) text("Your own sounds: " + mine.joinToString(", ") + ".", Glyphs.MUSIC)
+                action("Use my own sound files", Glyphs.DOWNLOAD, "Pick audio files named select, launch, back, button, tick, drag, drop, return or error (WAV, OGG or MP3), or a .zip of them. Each replaces that sound.") { host.importSounds() }
+                if (mine.isNotEmpty()) action("Remove my sounds", Glyphs.TRASH, "Go back to the built-in (or theme) sounds.") {
+                    modal = Modal("Remove your own sound files?", "Remove") { host.clearSounds() }
+                }
             }
             Page.HOME -> {
                 items.add(Item(K_STEPPER, "Icon rows", "How many rows of icons the HOME Menu shows. You can also pinch the grid.", Glyphs.GRID,

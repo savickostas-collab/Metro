@@ -135,6 +135,8 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     // ------------------------------------------------------------------ motion state
     private val scroller = OverScroller(context)
     private var scrollPos = 0f
+    /** True while a fling started by the user is running (only those make tick sounds). */
+    private var userFling = false
     private var lastTickCol = 0
 
     private class Anim(val from: RectF, val start: Long, val dur: Long, val clip: Boolean)
@@ -391,6 +393,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     }
 
     private fun snapTo(x: Float) {
+        userFling = false
         val target = (round(x / cell) * cell).coerceIn(0f, maxScroll())
         val dist = abs(target - scrollPos)
         scroller.forceFinished(true)
@@ -426,7 +429,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         val col = round(scrollPos / cell).toInt()
         if (col != lastTickCol) {
             lastTickCol = col
-            if (mode == M_SCROLL || mode == M_SCRUB || !scroller.isFinished) host.sfx(Sfx.TICK)
+            if (mode == M_SCROLL || mode == M_SCRUB || (userFling && !scroller.isFinished)) host.sfx(Sfx.TICK)
         }
     }
 
@@ -1165,6 +1168,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
                         val fx = scroller.finalX.toFloat()
                         scroller.forceFinished(true)
                         snapTo(fx)
+                        userFling = true
                     }
                     M_DRAG -> drop()
                     M_SCRUB -> snapTo(scrollPos)

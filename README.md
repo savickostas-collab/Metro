@@ -19,6 +19,8 @@ Plain Kotlin + framework Views, no libraries.
 - Optional 3DS-style lock screen (Settings › Lock Screen): clock on top, notification summary and
   "Touch the screen to open" below. It shows over the normal lock screen, which still asks for your
   PIN/fingerprint. Needs "appear over other apps"; notification access is optional.
+- Sounds: original built-in UI sounds; imported 3DS themes that include sound effects (CWAV) use them;
+  you can also load your own files (select, launch, back, button, tick, drag, drop, return, error).
 - Self-updater: checks this repo's `clamshell-v<build>` releases.
 
 ## Build
