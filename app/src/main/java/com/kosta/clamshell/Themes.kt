@@ -80,6 +80,38 @@ object Art {
         c.drawRect(0f, 0f, w, h, p); p.shader = null
     }
 
+    /** Soft raised rounded tiles, like a tiled wall. */
+    fun tiles(c: Canvas, w: Float, h: Float, pal: Palette, d: Float) {
+        vgrad(c, w, h, intArrayOf(pal.topA, pal.topB))
+        val size = 62 * d; val gap = 16 * d; val step = size + gap
+        val rad = size * 0.2f
+        val ox = ((w - step * kotlin.math.floor(w / step)) / 2f) - gap / 2f
+        p.reset(); p.isAntiAlias = true
+        var y = -size * 0.35f
+        var row = 0
+        while (y < h + size) {
+            var x = ox - (if (row % 2 == 1) step / 2 else 0f) - step
+            while (x < w + size) {
+                val r = RectF(x, y, x + size, y + size)
+                // drop shadow
+                p.color = if (pal.dark) 0x40000000 else 0x1C3A4A5A
+                c.drawRoundRect(RectF(r.left, r.top + 4 * d, r.right, r.bottom + 4 * d), rad, rad, p)
+                // tile face
+                p.color = Color.BLACK
+                p.shader = LinearGradient(0f, r.top, 0f, r.bottom,
+                    if (pal.dark) 0x1CFFFFFF else 0xB3FFFFFF.toInt(), if (pal.dark) 0x08FFFFFF else 0x59FFFFFF, Shader.TileMode.CLAMP)
+                c.drawRoundRect(r, rad, rad, p); p.shader = null
+                // top highlight
+                p.style = Paint.Style.STROKE; p.strokeWidth = 1.2f * d
+                p.color = if (pal.dark) 0x22FFFFFF else 0xCCFFFFFF.toInt()
+                c.drawRoundRect(RectF(r.left + d, r.top + d, r.right - d, r.bottom - d), rad, rad, p)
+                p.style = Paint.Style.FILL
+                x += step
+            }
+            y += step; row++
+        }
+    }
+
     fun dots(c: Canvas, w: Float, h: Float, pal: Palette, d: Float) {
         vgrad(c, w, h, intArrayOf(pal.botA, pal.botB))
         p.reset(); p.isAntiAlias = true; p.color = pal.dots
@@ -146,6 +178,7 @@ object Art {
 
 class BasicTheme(id: String, name: String, private val mode: Int) : HomeTheme(id, name) {
     override val music = MusicSynth.HOME
+    override fun buildTop(c: Canvas, w: Float, h: Float, pal: Palette, d: Float) = Art.tiles(c, w, h, pal, d)
     override fun palette(systemDark: Boolean) = when (mode) {
         1 -> Style.LIGHT; 2 -> Style.DARK; else -> if (systemDark) Style.DARK else Style.LIGHT
     }
@@ -154,6 +187,7 @@ class BasicTheme(id: String, name: String, private val mode: Int) : HomeTheme(id
 /** The 3DS's coloured "Basic" themes: a tinted HOME Menu with the same layout. */
 class BasicColorTheme(id: String, name: String, private val base: Int) : HomeTheme(id, name) {
     override val music = MusicSynth.HOME
+    override fun buildTop(c: Canvas, w: Float, h: Float, pal: Palette, d: Float) = Art.tiles(c, w, h, pal, d)
     override fun palette(systemDark: Boolean): Palette {
         fun w(f: Float) = Style.mix(base, Color.WHITE, f)
         fun k(f: Float) = Style.mix(base, 0xFF101418.toInt(), f)

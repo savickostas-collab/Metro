@@ -182,6 +182,11 @@ class ScreenshotTest {
         override fun resetSound(id: Int) {}
         override fun soundSource(id: Int) = if (id == Sfx.SELECT) "Your file" else "Built-in"
         override fun isCustomSound(id: Int) = id == Sfx.SELECT
+        override fun musicOptions(forLock: Boolean) = listOf(MusicChoice.Option("theme", "Theme's music", "Follows your theme: HOME Menu"),
+            MusicChoice.Option("track:1", "Aqua Bubbles", "Built-in track"), MusicChoice.Option("file", "my song.mp3", "Your song"))
+        override fun chooseMusic(key: String, forLock: Boolean) {}
+        override fun pickMusicFile() {}
+        override fun pageChanged(p: SettingsView.Page) {}
     }
 
     @Test fun settingsPages() {
@@ -220,6 +225,8 @@ class ScreenshotTest {
             }
         }
     }
+
+    @Test fun homeDrawer() = shot("13_apps_list", 1, false, 4) { it.debugSelect("Spotify"); it.debugDrawer() }
 
     @Test fun lockAnimation() {
         val act = Robolectric.buildActivity(Activity::class.java).setup().get()

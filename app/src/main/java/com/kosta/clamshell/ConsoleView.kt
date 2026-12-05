@@ -395,6 +395,10 @@ abstract class ConsoleView(context: Context) : View(context) {
         if (glyph >= 0) Glyphs.draw(c, glyph, tmp.centerX(), tmp.centerY(), r.height() * 0.66f, Style.alpha(shell.ink, 0.95f), shell.base)
     }
 
+    /** Unread notifications to show in the status bar; -1 hides it. */
+    var notifCount = -1
+        set(v) { if (field != v) { field = v; invalidate() } }
+
     protected fun drawStatus(c: Canvas) {
         p.style = Paint.Style.FILL; p.shader = null
         p.color = pal.statusBg; c.drawRect(status, p)
@@ -402,35 +406,49 @@ abstract class ConsoleView(context: Context) : View(context) {
         val ink = pal.statusText
         val cy = status.centerY()
 
-        // signal
-        val x0 = status.left + dp(20f)
-        if (net == NET_WIFI) {
-            p.style = Paint.Style.STROKE; p.strokeWidth = dp(1.8f); p.strokeCap = Paint.Cap.ROUND
-            val ox = x0 + dp(8f); val oy = cy + dp(5.5f)
-            for (i in 1..3) {
-                p.color = if (netLevel >= i) ink else Style.alpha(ink, 0.25f)
-                val rr = dp(3.3f) * i
-                tmp.set(ox - rr, oy - rr, ox + rr, oy + rr)
-                c.drawArc(tmp, -135f, 90f, false, p)
-            }
-            p.style = Paint.Style.FILL; p.color = ink; c.drawCircle(ox, oy, dp(1.4f), p)
-            p.strokeCap = Paint.Cap.BUTT
+        // signal bars
+        var x = status.left + dp(18f)
+        val bars = when (net) { NET_WIFI -> (netLevel + 1).coerceIn(1, 4); NET_CELL -> netLevel.coerceIn(0, 4); else -> 0 }
+        for (i in 0 until 4) {
+            val bh = dp(4f) + i * dp(2.6f)
+            p.color = if (i < bars) pal.accent else Style.alpha(ink, 0.22f)
+            tmp.set(x + i * dp(4.6f), cy + dp(6f) - bh, x + i * dp(4.6f) + dp(3.2f), cy + dp(6f))
+            c.drawRoundRect(tmp, dp(1f), dp(1f), p)
+        }
+        x += dp(24f)
+
+        // connection pill
+        val label = when (net) { NET_WIFI -> "Wi-Fi"; NET_CELL -> "Mobile"; else -> "Offline" }
+        tp.reset(); tp.textAlign = Paint.Align.CENTER; tp.isAntiAlias = true; tp.typeface = fontBold; tp.textSize = dp(11.5f)
+        val pw = tp.measureText(label) + dp(18f); val ph = dp(19f)
+        tmp.set(x, cy - ph / 2, x + pw, cy + ph / 2)
+        if (net != NET_NONE) {
+            p.color = Color.BLACK
+            p.shader = LinearGradient(0f, tmp.top, 0f, tmp.bottom, Style.mix(pal.accent, Color.WHITE, 0.3f), pal.accent, Shader.TileMode.CLAMP)
+            c.drawRoundRect(tmp, ph / 2, ph / 2, p); p.shader = null
+            tp.color = Color.WHITE
         } else {
-            for (i in 0 until 4) {
-                val bh = dp(3.5f) + i * dp(2.4f)
-                p.color = if (net == NET_CELL && netLevel > i) ink else Style.alpha(ink, 0.25f)
-                tmp.set(x0 + i * dp(4.2f), cy + dp(5f) - bh, x0 + i * dp(4.2f) + dp(2.8f), cy + dp(5f))
-                c.drawRoundRect(tmp, dp(0.8f), dp(0.8f), p)
-            }
-            if (net == NET_NONE) {
-                tp.reset(); tp.textAlign = Paint.Align.LEFT; tp.isAntiAlias = true; tp.typeface = fontBold; tp.textSize = dp(10f); tp.color = Style.alpha(ink, 0.6f)
-                c.drawText("OFFLINE", x0 + dp(21f), cy + dp(3.5f), tp)
-            }
+            p.style = Paint.Style.STROKE; p.strokeWidth = dp(1.2f); p.color = Style.alpha(ink, 0.4f)
+            c.drawRoundRect(tmp, ph / 2, ph / 2, p); p.style = Paint.Style.FILL
+            tp.color = Style.alpha(ink, 0.6f)
+        }
+        c.drawText(label, tmp.centerX(), cy + dp(4f), tp)
+        x = tmp.right + dp(10f)
+
+        // notifications
+        if (notifCount >= 0) {
+            Glyphs.draw(c, Glyphs.BELL, x + dp(7f), cy, dp(14f), if (notifCount > 0) pal.accent else Style.alpha(ink, 0.5f), pal.statusBg)
+            tp.reset(); tp.textAlign = Paint.Align.LEFT; tp.isAntiAlias = true; tp.typeface = fontBold; tp.textSize = dp(12.5f); tp.color = ink
+            c.drawText(notifCount.toString(), x + dp(16f), cy + dp(4.4f), tp)
         }
 
-        // battery
-        val bw = dp(23f); val bh = dp(11.5f)
-        val bx = status.right - dp(20f) - bw - dp(2f)
+        // battery + percent
+        tp.reset(); tp.textAlign = Paint.Align.RIGHT; tp.isAntiAlias = true; tp.typeface = fontBold; tp.textSize = dp(11.5f); tp.color = ink
+        val pct = "$battery%"
+        val right = status.right - dp(18f)
+        c.drawText(pct, right, cy + dp(4f), tp)
+        val bw = dp(24f); val bh = dp(12f)
+        val bx = right - tp.measureText(pct) - dp(6f) - bw - dp(2.5f)
         tmp.set(bx, cy - bh / 2, bx + bw, cy + bh / 2)
         p.style = Paint.Style.STROKE; p.strokeWidth = dp(1.4f); p.color = ink
         c.drawRoundRect(tmp, dp(2.6f), dp(2.6f), p)
@@ -452,14 +470,16 @@ abstract class ConsoleView(context: Context) : View(context) {
         }
         if (charging) Glyphs.draw(c, Glyphs.BOLT, bx - dp(8f), cy, dp(13f), 0xFFFFB300.toInt(), pal.statusBg)
 
-        tp.reset(); tp.textAlign = Paint.Align.LEFT; tp.isAntiAlias = true; tp.typeface = fontBold; tp.textSize = dp(12f)
-        tp.color = ink; tp.textAlign = Paint.Align.RIGHT
-        val textRight = bx - if (charging) dp(17f) else dp(8f)
-        val ty = cy + dp(4.2f)
-        c.drawText(timeText, textRight, ty, tp)
-        val tw = tp.measureText(timeText)
-        tp.typeface = fontReg; tp.color = Style.alpha(ink, 0.8f)
-        c.drawText(dateShort, textRight - tw - dp(9f), ty, tp)
+        // time + date
+        tp.reset(); tp.textAlign = Paint.Align.RIGHT; tp.isAntiAlias = true; tp.typeface = fontBold; tp.textSize = dp(13.5f); tp.color = ink
+        val textRight = bx - if (charging) dp(18f) else dp(9f)
+        val ty = cy + dp(4.8f)
+        val date = dateShort.substringBefore(" (")
+        tp.typeface = fontReg; tp.color = Style.alpha(ink, 0.85f)
+        c.drawText(date, textRight, ty, tp)
+        val dw = tp.measureText(date)
+        tp.typeface = fontBold; tp.color = ink
+        c.drawText(timeText, textRight - dw - dp(7f), ty, tp)
     }
 
     protected fun drawClock(c: Canvas, alpha: Float, scale: Float) {

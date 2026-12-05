@@ -54,6 +54,10 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
         /** "Built-in", "From theme" or the file name. */
         fun soundSource(id: Int): String
         fun isCustomSound(id: Int): Boolean
+        fun musicOptions(forLock: Boolean): List<MusicChoice.Option>
+        fun chooseMusic(key: String, forLock: Boolean)
+        fun pickMusicFile()
+        fun pageChanged(p: Page)
     }
 
     enum class Page(val title: String, val glyph: Int, val desc: String) {
@@ -61,6 +65,7 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
         THEMES("Themes", Glyphs.PALETTE, "Touch a theme to try it right away. Real 3DS themes can be imported from a Theme Plaza .zip, or a body_LZ.bin plus BGM.bcstm."),
         COLOR("Console Color", Glyphs.SHELL, "The colour of the console body around the screens."),
         SOUND("Sound", Glyphs.MUSIC, "Each theme has its own music. It only plays on the HOME screen, stays quiet in silent mode and never plays over other music."),
+        MUSIC("Background Music", Glyphs.MUSIC, "Choose what plays on the HOME screen: your theme's music, a built-in track, another theme's music, or a song from your phone. Touch one to hear it."),
         SOUNDS("Sound Effects", Glyphs.BELL, "Touch a sound to choose any audio file from your phone for it. ▶ plays it, × goes back to the built-in one."),
         HOME("HOME Menu", Glyphs.GRID, "How the HOME Menu's icon grid behaves."),
         LOCK("Lock Screen", Glyphs.LOCK, "A 3DS-style screen when you wake your phone. Touch it to open; your PIN or fingerprint is still asked for as usual."),
@@ -93,10 +98,14 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
         private const val K_SWATCH = 6
         private const val K_TEXT = 7
         private const val K_SLOT = 8
+        private const val K_RADIO = 9
         private const val BACK_ID = 900
     }
 
     var page = Page.MAIN
+        private set
+    /** The music page is picking for the lock screen instead of HOME. */
+    var musicForLock = false
         private set
     var updateStatus = ""
         set(v) { field = v; if (page == Page.UPDATE) refresh() }
@@ -136,6 +145,7 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
 
     fun open(p: Page, dir: Int = 1) {
         page = p; pageDir = dir
+        host.pageChanged(p)
         pageAt = SystemClock.uptimeMillis()
         hoverIdx = -1; scrollY2 = 0f; scroller.forceFinished(true)
         refresh()
@@ -144,7 +154,8 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
     /** Back: modal > sub page > close. */
     fun back(): Boolean {
         if (modal != null) { modal = null; invalidate(); return true }
-        if (page == Page.SOUNDS) { host.sfx(Sfx.BACK); open(Page.SOUND, -1); return true }
+        if (page == Page.MUSIC && musicForLock) { host.sfx(Sfx.BACK); open(Page.LOCK, -1); return true }
+        if (page == Page.SOUNDS || page == Page.MUSIC) { host.sfx(Sfx.BACK); open(Page.SOUND, -1); return true }
         if (page != Page.MAIN) { host.sfx(Sfx.BACK); open(Page.MAIN, -1); return true }
         return false
     }
@@ -200,12 +211,23 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
                 }
             }
             Page.SOUND -> {
+                val cur = host.musicOptions(false).firstOrNull { it.key == prefs.bgmChoice }?.label ?: "Theme's music"
+                action("Music: $cur", Glyphs.MUSIC, "Choose which background music plays on the HOME screen.", primary = true) { musicForLock = false; go(Page.MUSIC) }
                 action("Change sounds one by one", Glyphs.BELL, "Pick your own audio file for each sound: selecting, opening apps, going back and more.", primary = true) { go(Page.SOUNDS) }
                 toggle("Background music", Glyphs.MUSIC, "Plays the theme's music on the HOME screen.", listOf("On", "Off"), onOff(prefs.music)) { prefs.music = it == 0 }
                 items.add(Item(K_SLIDER, "Music volume", "How loud the background music plays.", Glyphs.MUSIC, value = prefs.musicVolume) { prefs.musicVolume = it })
                 toggle("Sound effects", Glyphs.BELL, "Little sounds when you touch icons and buttons.", listOf("On", "Off"), onOff(prefs.sounds)) { prefs.sounds = it == 0; host.applyLook() }
                 toggle("Theme sound effects", Glyphs.PALETTE, "Imported 3DS themes that come with their own sound effects use them instead of the built-in ones.",
                     listOf("Use them", "Built-in"), if (prefs.themeSfx) 0 else 1) { prefs.themeSfx = it == 0; host.applyLook() }
+            }
+            Page.MUSIC -> {
+                val chosen = if (musicForLock) prefs.lockBgmChoice else prefs.bgmChoice
+                for (o in host.musicOptions(musicForLock)) {
+                    items.add(Item(K_RADIO, o.label, o.sub + ". Touch to use it.", Glyphs.MUSIC, selected = if (o.key == chosen) 1 else 0) {
+                        host.chooseMusic(o.key, musicForLock); refresh()
+                    })
+                }
+                action("Pick a song from your phone", Glyphs.DOWNLOAD, "Any MP3, OGG, M4A, WAV or 3DS .bcstm file. It loops on the HOME screen.", primary = true) { host.pickMusicFile() }
             }
             Page.SOUNDS -> {
                 for (id in Sfx.ORDER) {
@@ -249,6 +271,12 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
                 else action("Allow it to appear over apps", Glyphs.LOCK, "Android needs this so the lock screen can show the moment your screen turns on.", primary = true) { host.requestOverlay() }
                 if (host.notifAllowed()) text("✓ Shows which apps have new notifications (names and counts only).", Glyphs.BELL)
                 else action("Show notifications on it", Glyphs.BELL, "Lets the lock screen list which apps have new notifications. Only app names and counts are shown.") { host.requestNotifAccess() }
+                toggle("Lock screen music", Glyphs.MUSIC, "Plays music while the lock screen is showing. Quiet in silent mode and during calls.",
+                    listOf("On", "Off"), onOff(prefs.lockMusic)) { prefs.lockMusic = it == 0 }
+                if (prefs.lockMusic) {
+                    val cur = host.musicOptions(true).firstOrNull { it.key == prefs.lockBgmChoice }?.label ?: "Same as HOME"
+                    action("Lock music: $cur", Glyphs.MUSIC, "Choose what plays on the lock screen.") { musicForLock = true; go(Page.MUSIC) }
+                }
                 action("Preview lock screen", Glyphs.STAR, "See what it looks like now.") { host.previewLock() }
             }
             Page.UPDATE -> {
@@ -321,6 +349,7 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
                 K_SLIDER -> { it.r.set(pad, y, w - pad, y + dp(78f)); y += dp(78f) + pad }
                 K_STEPPER -> { it.r.set(pad, y, w - pad, y + dp(62f)); y += dp(62f) + pad }
                 K_SLOT -> { it.r.set(pad, y, w - pad, y + dp(58f)); y += dp(58f) + pad }
+                K_RADIO -> { it.r.set(pad, y, w - pad, y + dp(56f)); y += dp(56f) + pad }
                 K_TEXT -> {
                     descPaint.reset(); descPaint.isAntiAlias = true; descPaint.typeface = fontReg; descPaint.textSize = dp(13.5f)
                     val lw = (w - pad * 2 - dp(56f)).toInt().coerceAtLeast(10)
@@ -537,6 +566,23 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
                 drawPanelButton(c, rMinus, false, Glyphs.MINUS, it.value > it.min)
                 drawPanelButton(c, rPlus, false, Glyphs.PLUS, it.value < it.max)
                 label(c, it.value.toString(), (rMinus.right + rPlus.left) / 2, r.centerY() + dp(8f), dp(22f), pal.text, align = Paint.Align.CENTER)
+            }
+            K_RADIO -> {
+                card(c, r, pressed)
+                val on = it.selected == 1
+                val dy = if (pressed) dp(1f) else 0f
+                val cx = r.right - dp(26f); val cy = r.centerY() + dy
+                p.style = Paint.Style.FILL; p.shader = null
+                if (on) {
+                    p.color = pal.accent; c.drawCircle(cx, cy, dp(12f), p)
+                    Glyphs.draw(c, Glyphs.CHECK, cx, cy, dp(15f), Color.WHITE, pal.accent)
+                } else {
+                    p.style = Paint.Style.STROKE; p.strokeWidth = dp(2f); p.color = pal.btnEdge
+                    c.drawCircle(cx, cy, dp(11f), p); p.style = Paint.Style.FILL
+                }
+                Glyphs.draw(c, Glyphs.MUSIC, r.left + dp(22f), r.centerY() + dy, dp(18f), if (on) pal.accent else pal.glyph, pal.btnTop)
+                label(c, it.label, r.left + dp(40f), r.top + dp(24f) + dy, dp(14.5f), pal.text, maxW = r.width() - dp(84f))
+                label(c, it.desc.substringBefore(". Touch"), r.left + dp(40f), r.top + dp(42f) + dy, dp(11.5f), pal.subtext, false, maxW = r.width() - dp(84f))
             }
             K_SLOT -> {
                 card(c, r, pressed)

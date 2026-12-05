@@ -534,3 +534,168 @@ class BgmPlayer {
         }
     }
 }
+
+/** Plays a normal audio file (MP3, OGG, M4A...) on a loop, with fades. */
+class FilePlayer(private val ctx: Context) {
+    private var mp: android.media.MediaPlayer? = null
+    private val h = android.os.Handler(android.os.Looper.getMainLooper())
+    private var gain = 0f
+    private var target = 0f
+    private var volume = 0.6f
+    var currentKey: String? = null
+        private set
+
+    private val fader = object : Runnable {
+        override fun run() {
+            val m = mp ?: return
+            gain = if (gain < target) min(target, gain + 0.06f) else max(target, gain - 0.09f)
+            runCatching { m.setVolume(gain, gain) }
+            if (gain <= 0.001f && target == 0f) { runCatching { if (m.isPlaying) m.pause() }; return }
+            if (gain != target) h.postDelayed(this, 40)
+        }
+    }
+
+    fun setVolume(v: Float) { volume = v.coerceIn(0f, 1f); if (target > 0f) { target = volume; h.post(fader) } }
+
+    fun play(key: String, file: File) {
+        if (key == currentKey && mp != null) { resume(); return }
+        stop()
+        val m = runCatching {
+            android.media.MediaPlayer().apply {
+                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                setDataSource(file.path)
+                isLooping = true
+                prepare()
+                setVolume(0f, 0f)
+                start()
+            }
+        }.getOrNull() ?: return
+        mp = m; currentKey = key; gain = 0f; target = volume
+        h.post(fader)
+    }
+
+    fun pause() { if (mp == null) return; target = 0f; h.removeCallbacks(fader); h.post(fader) }
+
+    fun resume() {
+        val m = mp ?: return
+        runCatching { if (!m.isPlaying) m.start() }
+        target = volume; h.removeCallbacks(fader); h.post(fader)
+    }
+
+    fun stop() {
+        h.removeCallbacks(fader)
+        mp?.let { runCatching { it.stop() }; runCatching { it.release() } }
+        mp = null; currentKey = null; gain = 0f
+    }
+}
+
+/** Which background music plays: the theme's, a built-in track, another theme's, or your own song. */
+object MusicChoice {
+    val TRACK_NAMES = listOf("HOME Menu", "Aqua Bubbles", "Sunset Drive", "Starry Night", "Sakura", "Pixel Party")
+
+    class Option(val key: String, val label: String, val sub: String)
+
+    /** What to play: either PCM (built-in/3DS) or a plain audio file. */
+    class Source(val key: String, val loadPcm: (() -> Pcm?)?, val file: File?)
+
+    fun userDir(ctx: Context) = File(ctx.filesDir, "bgm_user").apply { mkdirs() }
+    fun userFile(ctx: Context): File? = userDir(ctx).listFiles()?.firstOrNull { it.isFile }
+
+    fun options(ctx: Context, theme: HomeTheme, forLock: Boolean = false): List<Option> {
+        val out = ArrayList<Option>()
+        if (forLock) out.add(Option("same", "Same as HOME", "Plays whatever the HOME Menu plays"))
+        val themeSub = when {
+            theme is ImportedTheme -> if (theme.hasBgm) "${theme.name}'s own music" else "${theme.name} has no music"
+            theme.music >= 0 -> TRACK_NAMES[theme.music]
+            else -> "None"
+        }
+        out.add(Option("theme", "Theme's music", "Follows your theme: $themeSub"))
+        TRACK_NAMES.forEachIndexed { i, n -> out.add(Option("track:$i", n, "Built-in track")) }
+        for (t in ThemeStore.list(ctx)) if (t.hasBgm) out.add(Option("themebgm:${t.dir.name}", t.name, "Music from an imported 3DS theme"))
+        userFile(ctx)?.let { out.add(Option("file", it.name.substringAfter('_'), "Your song")) }
+        return out
+    }
+
+    fun label(ctx: Context, choice: String, theme: HomeTheme): String =
+        options(ctx, theme).firstOrNull { it.key == choice }?.label ?: "Theme's music"
+
+    fun resolve(ctx: Context, choice: String, theme: HomeTheme): Source? {
+        fun themeSource(t: HomeTheme): Source? = when {
+            t is ImportedTheme -> if (t.hasBgm) Source("theme:" + t.id, { ThemeStore.loadBgm(t) }, null) else null
+            t.music >= 0 -> Source("track:" + t.music, { MusicLibrary.load(ctx, t.music) }, null)
+            else -> null
+        }
+        return when {
+            choice.startsWith("track:") -> choice.removePrefix("track:").toIntOrNull()?.takeIf { it in TRACK_NAMES.indices }
+                ?.let { n -> Source(choice, { MusicLibrary.load(ctx, n) }, null) } ?: themeSource(theme)
+            choice.startsWith("themebgm:") -> ThemeStore.get(ctx, choice.removePrefix("themebgm:"))?.takeIf { it.hasBgm }
+                ?.let { t -> Source(choice, { ThemeStore.loadBgm(t) }, null) } ?: themeSource(theme)
+            choice == "file" -> userFile(ctx)?.let { f ->
+                val key = "file:" + f.name + ":" + f.lastModified()
+                if (f.extension.lowercase() == "bcstm") Source(key, { runCatching { ThemeFormat.decodeBcstm(f.readBytes()) }.getOrNull() }, null)
+                else Source(key, null, f)
+            } ?: themeSource(theme)
+            else -> themeSource(theme)
+        }
+    }
+
+    /** Saves a picked song (checks it's really audio). */
+    fun setUserFile(ctx: Context, name: String, bytes: ByteArray): Boolean {
+        val dir = userDir(ctx)
+        val safe = name.replace(Regex("[^A-Za-z0-9._ -]"), "_").take(60).ifEmpty { "song" }
+        val tmp = File(dir, "tmp_$safe")
+        tmp.writeBytes(bytes)
+        val ok = if (safe.lowercase().endsWith(".bcstm")) runCatching { ThemeFormat.decodeBcstm(bytes) }.isSuccess
+        else runCatching {
+            val ex = android.media.MediaExtractor()
+            try { ex.setDataSource(tmp.path); (0 until ex.trackCount).any { ex.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true } }
+            finally { ex.release() }
+        }.getOrDefault(false)
+        if (!ok) { tmp.delete(); return false }
+        for (f in dir.listFiles() ?: emptyArray()) if (f != tmp) f.delete()
+        return tmp.renameTo(File(dir, "${System.currentTimeMillis()}_$safe"))
+    }
+}
+
+/** Plays whatever [MusicChoice] resolves to with the right engine. */
+class MusicDeck(private val ctx: Context) {
+    private val bgm = BgmPlayer()
+    private val file = FilePlayer(ctx)
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val loader = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var loadingKey: String? = null
+    private var wantKey: String? = null
+
+    fun setVolume(v: Float) { bgm.setVolume(v); file.setVolume(v) }
+
+    /** Starts [src] (or keeps it going). [stillWanted] is checked after loading. */
+    fun play(src: Source?, stillWanted: () -> Boolean = { true }) {
+        if (src == null) { stop(); return }
+        wantKey = src.key
+        if (src.file != null) {
+            bgm.stop()
+            if (file.currentKey == src.key) file.resume() else file.play(src.key, src.file)
+            return
+        }
+        file.stop()
+        if (bgm.currentKey == src.key) { bgm.resume(); return }
+        if (loadingKey == src.key) return
+        loadingKey = src.key
+        loader.execute {
+            val pcm = runCatching { src.loadPcm?.invoke() }.getOrNull()
+            main.post {
+                if (loadingKey == src.key) loadingKey = null
+                if (wantKey != src.key) return@post
+                if (pcm == null) { bgm.stop(); return@post }
+                bgm.play(src.key, pcm)
+                if (!stillWanted()) bgm.pause()
+            }
+        }
+    }
+
+    fun pause() { bgm.pause(); file.pause() }
+    fun stop() { wantKey = null; bgm.stop(); file.stop() }
+    fun release() { stop(); loader.shutdown() }
+}
+
+private typealias Source = MusicChoice.Source

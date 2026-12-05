@@ -49,10 +49,9 @@ class HomeActivity : Activity(), HomeView.Host {
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private val bg = Executors.newSingleThreadExecutor()
-    private val bgm = BgmPlayer()
+    private lateinit var bgm: MusicDeck
     private var theme: HomeTheme = Themes.BUILTIN[0]
     private var themeId: String? = null
-    private var musicLoading: String? = null
     private var isUp = false
 
     private lateinit var status: StatusSource
@@ -69,6 +68,7 @@ class HomeActivity : Activity(), HomeView.Host {
         prefs = Prefs(this)
         repo = AppRepository(this)
         sounds = SoundBank(this)
+        bgm = MusicDeck(this)
         launcherApps = getSystemService(LauncherApps::class.java)
 
         window.setDecorFitsSystemWindows(false)
@@ -89,6 +89,7 @@ class HomeActivity : Activity(), HomeView.Host {
         launcherApps.registerCallback(appsCallback, main)
 
         status = StatusSource(this, view)
+        status.onPush = { view.notifCount = notifCount() }
         status.start()
         sensorManager = getSystemService(SensorManager::class.java)
         gravity = sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
@@ -143,7 +144,7 @@ class HomeActivity : Activity(), HomeView.Host {
         status.stop()
         io.shutdown()
         bg.shutdown()
-        bgm.stop()
+        bgm.release()
     }
 
     // ------------------------------------------------------------------ setup helpers
@@ -195,6 +196,14 @@ class HomeActivity : Activity(), HomeView.Host {
         }
     }
 
+    private fun notifCount(): Int {
+        val granted = runCatching {
+            getSystemService(android.app.NotificationManager::class.java)
+                .isNotificationListenerAccessGranted(android.content.ComponentName(this, NotifService::class.java))
+        }.getOrDefault(false)
+        return if (granted) NotifService.summary().sumOf { it.second } else -1
+    }
+
     // ------------------------------------------------------------------ music
 
     private fun otherAudioPlaying(): Boolean = runCatching {
@@ -207,29 +216,9 @@ class HomeActivity : Activity(), HomeView.Host {
 
     private fun startMusic() {
         val am = getSystemService(AudioManager::class.java)
-        val t = theme
         if (!prefs.music || am.ringerMode != AudioManager.RINGER_MODE_NORMAL || otherAudioPlaying()) { bgm.pause(); return }
-        val key = t.id
-        if (bgm.currentKey == key) { bgm.resume(); return }
-        if (musicLoading == key) return
-        musicLoading = key
-        bg.execute {
-            val pcm: Pcm? = runCatching {
-                when {
-                    t is ImportedTheme -> ThemeStore.loadBgm(t)
-                    t.music >= 0 -> MusicLibrary.load(this, t.music)
-                    else -> null
-                }
-            }.getOrNull()
-            main.post {
-                if (musicLoading == key) musicLoading = null
-                if (theme.id != key) return@post
-                if (pcm == null) { bgm.stop(); return@post }
-                bgm.setVolume(prefs.musicVolume / 100f * 0.8f)
-                bgm.play(key, pcm)
-                if (!isUp) bgm.pause()
-            }
-        }
+        bgm.setVolume(prefs.musicVolume / 100f * 0.8f)
+        bgm.play(MusicChoice.resolve(this, prefs.bgmChoice, theme)) { isUp }
     }
 
     // ------------------------------------------------------------------ updates

@@ -76,6 +76,9 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
 
         private const val B_ZOOM_OUT = 103
         private const val B_ZOOM_IN = 104
+        private const val B_OPEN = 105
+        private const val B_APPS = 106
+        private const val M_DRAWER = 8
 
         private const val M_NONE = 0
         private const val M_PRESS = 1
@@ -112,6 +115,16 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     private val strip = RectF(); private val grid = RectF(); private val footer = RectF()
     private val appletRects = Array(7) { RectF() }
     private val zoomOut = RectF(); private val zoomIn = RectF(); private val track = RectF()
+    private val pillR = RectF(); private val openR = RectF(); private val appsR = RectF()
+
+    // ---- A-Z app list ("Apps")
+    private var drawerOpen = false
+    private var drawerAt = 0L
+    private var drawerScroll = 0f
+    private val drawerScroller = OverScroller(context)
+    private var drawerApps: List<AppEntry> = emptyList()
+    private var drawerPress = -1
+    private val drawerRowH get() = dp(54f)
     private val zoneInfo = RectF(); private val zoneUninstall = RectF()
 
     private var cell = 1f
@@ -227,6 +240,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     /** HOME pressed while already home: clear the selection and go back to the start. */
     fun homePressed() {
         cancelDrag()
+        if (drawerOpen) { openDrawer(false); return }
         if (selectedKey != null || scrollPos > 1f) host.sfx(Sfx.BACK)
         select(null)
         snapTo(0f)
@@ -235,6 +249,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
 
     fun handleBack(): Boolean {
         if (mode == M_DRAG) { cancelDrag(); return true }
+        if (drawerOpen) { openDrawer(false); return true }
         if (selectedKey != null) { host.sfx(Sfx.BACK); select(null); invalidate(); return true }
         return false
     }
@@ -242,6 +257,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     // debug hooks used by the screenshot test
     fun debugSelect(key: String?) { select(key); bannerAt = -100000L }
     fun debugSettle() { bannerAt = -100000L }
+    fun debugDrawer() { openDrawer(true); drawerAt = -100000L }
     fun debugSelectAged(key: String, ageMs: Long) { select(key); bannerAt = SystemClock.uptimeMillis() - ageMs; sparkFor = Long.MIN_VALUE }
     fun debugDrag(slot: Int, x: Float, y: Float) {
         val key = slots.getOrNull(slot) ?: return
@@ -257,7 +273,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
 
     override fun layoutContent() {
         strip.set(botScreen.left, botScreen.top, botScreen.right, botScreen.top + dp(48f))
-        footer.set(botScreen.left, botScreen.bottom - dp(42f), botScreen.right, botScreen.bottom)
+        footer.set(botScreen.left, botScreen.bottom - dp(50f), botScreen.right, botScreen.bottom)
         grid.set(botScreen.left, strip.bottom, botScreen.right, footer.top)
 
         val b = dp(34f); val cy = strip.centerY()
@@ -273,9 +289,13 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         }
 
         val zw = dp(32f); val zh = dp(28f); val fy = footer.centerY()
-        zoomOut.set(footer.left + dp(8f), fy - zh / 2, footer.left + dp(8f) + zw, fy + zh / 2)
-        zoomIn.set(zoomOut.right + dp(5f), fy - zh / 2, zoomOut.right + dp(5f) + zw, fy + zh / 2)
-        track.set(zoomIn.right + dp(16f), fy - dp(4f), footer.right - dp(16f), fy + dp(4f))
+        zoomOut.set(footer.left + dp(10f), fy - zh / 2, footer.left + dp(10f) + zw, fy + zh / 2)
+        zoomIn.set(footer.right - dp(10f) - zw, fy - zh / 2, footer.right - dp(10f), fy + zh / 2)
+        track.setEmpty()
+        val ph = dp(34f)
+        pillR.set(zoomOut.right + dp(12f), fy - ph / 2, zoomIn.left - dp(12f), fy + ph / 2)
+        openR.set(pillR.left, pillR.top, pillR.left + pillR.width() * 0.62f, pillR.bottom)
+        appsR.set(openR.right, pillR.top, pillR.right, pillR.bottom)
 
         layoutZones()
         layoutGrid()
@@ -433,7 +453,8 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         }
     }
 
-    override fun isBusy(now: Long) = mode == M_DRAG || mode == M_SCROLL || mode == M_SCRUB || mode == M_PINCH ||
+    override fun isBusy(now: Long) = mode == M_DRAG || mode == M_SCROLL || mode == M_SCRUB || mode == M_PINCH || mode == M_DRAWER ||
+            now - drawerAt < 260 || !drawerScroller.isFinished ||
             !scroller.isFinished || anims.isNotEmpty() || launchKey != null || returnStart != 0L ||
             now - bannerAt < 2200 || sparks.isNotEmpty()
 
@@ -732,6 +753,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
 
     override fun drawBottomContent(c: Canvas, now: Long) {
         drawGrid(c, now)
+        drawDrawer(c, now)
         drawStrip(c)
         drawFooter(c)
     }
@@ -845,26 +867,106 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         drawPanelButton(c, zoomOut, pressedButton == B_ZOOM_OUT, Glyphs.MINUS, rows < MAX_ROWS)
         drawPanelButton(c, zoomIn, pressedButton == B_ZOOM_IN, Glyphs.PLUS, rows > MIN_ROWS)
 
-        // scrollbar
-        val tr = track.height() / 2
-        p.color = pal.track; c.drawRoundRect(track, tr, tr, p)
-        p.color = if (pal.dark) 0x40000000 else 0x18000000
-        c.drawRoundRect(track.left, track.top, track.right, track.top + dp(2f), tr, tr, p)
-        val ms = maxScroll()
-        val cw = contentWidth()
-        val thumbW = max(dp(30f), track.width() * (grid.width() / cw).coerceAtMost(1f))
-        val frac = if (ms > 0f) scrollPos / ms else 0f
-        val tx = track.left + (track.width() - thumbW) * frac
-        val th = dp(18f)
-        tmp.set(tx, track.centerY() - th / 2, tx + thumbW, track.centerY() + th / 2)
-        p.color = pal.thumbEdge; c.drawRoundRect(tmp, th / 2, th / 2, p)
-        tmp.inset(dp(1f), dp(1f))
-        p.color = Color.BLACK; p.shader = LinearGradient(0f, tmp.top, 0f, tmp.bottom,
-            if (mode == M_SCRUB) pal.thumbBot else pal.thumbTop, if (mode == M_SCRUB) pal.thumbTop else pal.thumbBot, Shader.TileMode.CLAMP)
-        c.drawRoundRect(tmp, th / 2, th / 2, p); p.shader = null
-        p.color = Style.alpha(pal.glyph, 0.45f)
-        val gx = tmp.centerX()
-        for (k in -1..1) c.drawRect(gx + k * dp(4f) - dp(0.7f), tmp.top + dp(5f), gx + k * dp(4f) + dp(0.7f), tmp.bottom - dp(5f), p)
+        // Open | Apps
+        val pr = pillR.height() / 2
+        p.color = if (pal.dark) 0x40000000 else 0x1A000000
+        c.drawRoundRect(pillR.left, pillR.top + dp(1.5f), pillR.right, pillR.bottom + dp(1.5f), pr, pr, p)
+        p.color = pal.btnEdge; c.drawRoundRect(pillR, pr, pr, p)
+        tmp.set(pillR); tmp.inset(dp(1f), dp(1f))
+        p.color = Color.BLACK; p.shader = LinearGradient(0f, tmp.top, 0f, tmp.bottom, pal.btnTop, pal.btnBot, Shader.TileMode.CLAMP)
+        c.drawRoundRect(tmp, pr - dp(1f), pr - dp(1f), p); p.shader = null
+        fun half(r: RectF, pressed: Boolean, on: Boolean, leftSide: Boolean) {
+            if (!pressed && !on) return
+            c.save(); c.clipRect(r)
+            p.color = Color.BLACK
+            p.shader = if (on) LinearGradient(0f, r.top, 0f, r.bottom, Style.mix(pal.accent, Color.WHITE, 0.3f), pal.accent, Shader.TileMode.CLAMP)
+            else LinearGradient(0f, r.top, 0f, r.bottom, pal.btnBot, pal.btnTop, Shader.TileMode.CLAMP)
+            c.drawRoundRect(tmp, pr - dp(1f), pr - dp(1f), p); p.shader = null
+            c.restore()
+        }
+        val canOpen = selectedKey != null
+        half(openR, pressedButton == B_OPEN, false, true)
+        half(appsR, pressedButton == B_APPS, drawerOpen, false)
+        p.color = pal.btnEdge; c.drawRect(openR.right - dp(0.5f), pillR.top + dp(6f), openR.right + dp(0.5f), pillR.bottom - dp(6f), p)
+        tp.reset(); tp.textAlign = Paint.Align.CENTER; tp.isAntiAlias = true; tp.typeface = fontBold; tp.textSize = dp(16f)
+        tp.color = if (canOpen) pal.text else Style.alpha(pal.text, 0.35f)
+        c.drawText("Open", openR.centerX(), openR.centerY() + dp(5.5f) + if (pressedButton == B_OPEN) dp(1f) else 0f, tp)
+        tp.color = if (drawerOpen) Color.WHITE else pal.text
+        c.drawText("Apps", appsR.centerX(), appsR.centerY() + dp(5.5f) + if (pressedButton == B_APPS) dp(1f) else 0f, tp)
+    }
+
+    // ---------------------------------------------------------------- A-Z app list
+
+    private fun drawerRect(out: RectF) { out.set(grid.left, grid.top, grid.right, grid.bottom) }
+    private fun drawerMax(): Float { drawerRect(tmp2); return max(0f, drawerApps.size * drawerRowH + dp(44f) - tmp2.height()) }
+
+    private fun openDrawer(open: Boolean) {
+        if (open == drawerOpen) return
+        drawerOpen = open
+        drawerAt = SystemClock.uptimeMillis()
+        if (open) {
+            drawerApps = apps.values.sortedBy { it.label.lowercase() }
+            val sel = selectedKey?.let { k -> drawerApps.indexOfFirst { it.key == k } } ?: -1
+            drawerScroll = if (sel >= 0) (sel * drawerRowH - dp(60f)).coerceIn(0f, drawerMax()) else 0f
+            host.sfx(Sfx.SELECT)
+        } else host.sfx(Sfx.BACK)
+        invalidate()
+    }
+
+    private fun drawDrawer(c: Canvas, now: Long) {
+        if (!drawerOpen && drawerAt == 0L) return
+        val t = ((now - drawerAt) / 220f).coerceIn(0f, 1f)
+        val k = if (drawerOpen) easeOutCubic(t) else 1f - easeOutCubic(t)
+        if (k <= 0f) return
+        if (drawerScroller.computeScrollOffset()) drawerScroll = drawerScroller.currY.toFloat().coerceIn(0f, drawerMax())
+        val r = RectF(); drawerRect(r)
+        c.save(); c.clipRect(r)
+        c.translate(0f, (1f - k) * r.height())
+        p.style = Paint.Style.FILL; p.color = Color.BLACK
+        p.shader = LinearGradient(0f, r.top, 0f, r.bottom, pal.botA, pal.botB, Shader.TileMode.CLAMP)
+        c.drawRect(r, p); p.shader = null
+        // header
+        tp.reset(); tp.textAlign = Paint.Align.LEFT; tp.isAntiAlias = true; tp.typeface = fontBold; tp.textSize = dp(12f); tp.letterSpacing = 0.1f
+        tp.color = pal.subtext
+        val hy = r.top - drawerScroll
+        c.drawText("ALL APPS  ·  ${drawerApps.size}", r.left + dp(16f), hy + dp(28f), tp)
+        tp.letterSpacing = 0f
+        val rowH = drawerRowH
+        val first = max(0, ((drawerScroll - dp(44f)) / rowH).toInt())
+        val last = min(drawerApps.size - 1, ((drawerScroll + r.height()) / rowH).toInt() + 1)
+        var prevLetter = if (first > 0) drawerApps[first - 1].label.firstOrNull()?.uppercaseChar() else null
+        for (i in first..last) {
+            val a = drawerApps[i]
+            val top = hy + dp(44f) + i * rowH
+            val row = RectF(r.left + dp(10f), top + dp(3f), r.right - dp(10f), top + rowH - dp(3f))
+            val sel = a.key == selectedKey
+            val pressed = i == drawerPress
+            p.color = if (sel) Style.alpha(pal.accent, 0.18f) else if (pressed) Style.alpha(pal.glyph, 0.12f) else Style.alpha(pal.frameTop, 0.7f)
+            c.drawRoundRect(row, dp(12f), dp(12f), p)
+            if (sel) {
+                p.style = Paint.Style.STROKE; p.strokeWidth = dp(2f); p.color = pal.accent
+                c.drawRoundRect(row, dp(12f), dp(12f), p); p.style = Paint.Style.FILL
+            }
+            val ic = rowH - dp(16f)
+            c.drawBitmap(a.icon, null, RectF(row.left + dp(8f), row.centerY() - ic / 2, row.left + dp(8f) + ic, row.centerY() + ic / 2), bmpPaint)
+            tp.reset(); tp.textAlign = Paint.Align.LEFT; tp.isAntiAlias = true; tp.typeface = fontBold; tp.textSize = dp(15f); tp.color = pal.text
+            val lx = row.left + dp(18f) + ic
+            c.drawText(TextUtils.ellipsize(a.label, tp, row.right - lx - dp(36f), TextUtils.TruncateAt.END).toString(), lx, row.centerY() + dp(5.5f), tp)
+            val letter = a.label.firstOrNull()?.uppercaseChar()
+            if (letter != null && letter != prevLetter) {
+                tp.textAlign = Paint.Align.RIGHT; tp.textSize = dp(13f); tp.color = Style.alpha(pal.accent, 0.8f)
+                c.drawText(letter.toString(), row.right - dp(12f), row.centerY() + dp(5f), tp)
+            }
+            prevLetter = letter
+        }
+        c.restore()
+    }
+
+    private fun drawerIndexAt(x: Float, y: Float): Int {
+        val r = RectF(); drawerRect(r)
+        if (!r.contains(x, y)) return -1
+        val i = ((y - r.top + drawerScroll - dp(44f)) / drawerRowH).toInt()
+        return if (y - r.top + drawerScroll < dp(44f) || i !in drawerApps.indices) -1 else i
     }
 
     // ---------------------------------------------------------------- floating & flash
@@ -1077,6 +1179,8 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         for (i in 0 until 7) { tmp.set(appletRects[i]); tmp.inset(-dp(3f), -dp(4f)); if (tmp.contains(x, y)) return i }
         tmp.set(zoomOut); tmp.inset(-dp(2f), -dp(6f)); if (tmp.contains(x, y)) return B_ZOOM_OUT
         tmp.set(zoomIn); tmp.inset(-dp(2f), -dp(6f)); if (tmp.contains(x, y)) return B_ZOOM_IN
+        tmp.set(openR); tmp.inset(0f, -dp(6f)); if (tmp.contains(x, y)) return B_OPEN
+        tmp.set(appsR); tmp.inset(0f, -dp(6f)); if (tmp.contains(x, y)) return B_APPS
         return shellButtonAt(x, y)
     }
 
@@ -1086,6 +1190,8 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
             B_SELECT -> { host.sfx(Sfx.BUTTON); host.openSettings() }
             B_HOME -> homePressed()
             B_START -> { val k = selectedKey; if (k != null) launch(k) else host.sfx(Sfx.NOPE) }
+            B_OPEN -> { val k = selectedKey; if (k != null) launch(k) else host.sfx(Sfx.NOPE) }
+            B_APPS -> openDrawer(!drawerOpen)
             B_ZOOM_OUT -> setRows(rows + 1)
             B_ZOOM_IN -> setRows(rows - 1)
         }
@@ -1116,13 +1222,15 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
                 val b = buttonAt(x, y)
                 when {
                     b >= 0 -> { mode = M_BUTTON; pressedButton = b; performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }
+                    drawerOpen && grid.contains(x, y) -> {
+                        mode = M_DRAWER
+                        drawerScroller.forceFinished(true)
+                        drawerPress = drawerIndexAt(x, y)
+                    }
                     grid.contains(x, y) -> {
                         mode = M_PRESS
                         pressSlot = if (wasFlinging) -1 else slotAt(x, y)
                         if (pressSlot >= 0) postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
-                    }
-                    RectF(track.left - dp(10f), footer.top, track.right + dp(10f), footer.bottom).contains(x, y) -> {
-                        mode = M_SCRUB; scrubTo(x)
                     }
                     topScreen.contains(x, y) || stage.contains(x, y) -> mode = M_TOP
                     else -> mode = M_NONE
@@ -1150,6 +1258,10 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
                     M_SCROLL -> scrollPos = (scrollPos - (x - lastX)).coerceIn(0f, maxScroll())
                     M_DRAG -> { dragX = x; dragY = y }
                     M_SCRUB -> scrubTo(x)
+                    M_DRAWER -> {
+                        if (abs(y - downY) > slop) drawerPress = -1
+                        if (drawerPress < 0) drawerScroll = (drawerScroll - (y - lastY)).coerceIn(0f, drawerMax())
+                    }
                     M_BUTTON -> if (buttonAt(x, y) != pressedButton) pressedButton = -1
                     M_TOP -> if (dy > dp(48f) && dy > abs(dx)) { mode = M_NONE; host.expandNotifications() }
                 }
@@ -1172,6 +1284,18 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
                     }
                     M_DRAG -> drop()
                     M_SCRUB -> snapTo(scrollPos)
+                    M_DRAWER -> {
+                        val i = drawerPress
+                        if (i >= 0 && drawerIndexAt(x, y) == i) {
+                            val a = drawerApps[i]
+                            if (oneTap || a.key == selectedKey) launch(a.key)
+                            else { select(a.key); host.sfx(Sfx.SELECT); performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }
+                        } else if (abs(y - downY) > slop) {
+                            velocity?.computeCurrentVelocity(1000)
+                            drawerScroller.fling(0, drawerScroll.toInt(), 0, (-(velocity?.yVelocity ?: 0f)).toInt(), 0, 0, 0, drawerMax().toInt())
+                        }
+                        drawerPress = -1
+                    }
                     M_BUTTON -> { val b = pressedButton; pressedButton = -1; if (b >= 0) onButton(b) }
                     M_TOP -> if (abs(x - downX) < slop * 2 && abs(y - downY) < slop * 2) {
                         val k = selectedKey

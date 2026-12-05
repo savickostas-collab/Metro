@@ -101,12 +101,37 @@ class LockActivity : Activity(), LockView.Host {
         override fun onReceive(c: Context, i: Intent) { if (!preview) openAndFinish() }
     }
 
+    private lateinit var deck: MusicDeck
+
+    /** Screen on: open the lid (and start music). Screen off: shut it again. */
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            when (i.action) {
+                Intent.ACTION_SCREEN_ON -> if (!finishing) { view.appear(); startMusic() }
+                Intent.ACTION_SCREEN_OFF -> if (!finishing) { view.closeLid(); deck.pause() }
+            }
+        }
+    }
+
+    private fun startMusic() {
+        if (!prefs.lockMusic) { deck.pause(); return }
+        val am = getSystemService(AudioManager::class.java)
+        if (am.ringerMode != AudioManager.RINGER_MODE_NORMAL || am.mode != AudioManager.MODE_NORMAL) return
+        val busy = runCatching { am.activePlaybackConfigurations.any { it.audioAttributes.usage == android.media.AudioAttributes.USAGE_MEDIA } }.getOrDefault(false)
+        if (busy) return
+        val theme = Themes.resolve(this, prefs.themeId)
+        val choice = prefs.lockBgmChoice.let { if (it == "same") prefs.bgmChoice else it }
+        deck.setVolume(prefs.musicVolume / 100f * 0.8f)
+        deck.play(MusicChoice.resolve(this, choice, theme)) { !finishing }
+    }
+
     private var finishing = false
 
     /** The two halves split apart, then we get out of the way. */
     private fun openAndFinish() {
         if (finishing) return
         finishing = true
+        deck.pause()
         view.split { finishQuietly() }
     }
 
@@ -118,6 +143,7 @@ class LockActivity : Activity(), LockView.Host {
         window.setDecorFitsSystemWindows(false)
         prefs = Prefs(this)
         sounds = SoundBank(this)
+        deck = MusicDeck(this)
         preview = intent?.getBooleanExtra(EXTRA_PREVIEW, false) == true
         view = LockView(this, this)
         setContentView(view)
@@ -129,14 +155,16 @@ class LockActivity : Activity(), LockView.Host {
         status = StatusSource(this, view)
         status.start()
         registerReceiver(unlocked, IntentFilter(Intent.ACTION_USER_PRESENT))
+        registerReceiver(screen, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF) })
         applyLook()
+        view.closeLid()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         preview = intent.getBooleanExtra(EXTRA_PREVIEW, false)
         finishing = false
-        view.reset()
+        view.closeLid()
     }
 
     override fun onResume() {
@@ -150,16 +178,21 @@ class LockActivity : Activity(), LockView.Host {
         view.alarmText = nextAlarm()
         view.notifs = loadNotifs()
         view.updateAvailable = prefs.latestSeen > Updater.currentVersion(this)
-        if (!finishing) view.appear()
+        // only open the lid once the screen is actually on (and not again after the PIN screen)
+        val interactive = getSystemService(android.os.PowerManager::class.java).isInteractive
+        if (!finishing && view.isClosed && interactive) { view.appear(); startMusic() }
+        else if (!finishing && interactive) startMusic()
         view.setRunning(true)
     }
 
-    override fun onPause() { super.onPause(); view.setRunning(false) }
+    override fun onPause() { super.onPause(); view.setRunning(false); deck.pause() }
 
     override fun onDestroy() {
         super.onDestroy()
         status.stop()
+        deck.release()
         runCatching { unregisterReceiver(unlocked) }
+        runCatching { unregisterReceiver(screen) }
     }
 
     @Deprecated("Deprecated in Java")
@@ -190,7 +223,8 @@ class LockActivity : Activity(), LockView.Host {
         }
     }.getOrDefault(emptyList())
 
-    override fun sfx(id: Int) = sounds.play(id)
+    // the lock screen stays quiet: no button sounds
+    override fun sfx(id: Int) {}
 
     override fun unlock() {
         if (preview) { openAndFinish(); return }
@@ -226,7 +260,6 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
     private var appearAt = 0L
     private var openAt = 0L
     private var splitAt = 0L
-    private var lidSoundFor = 0L
     private val lidCam = android.graphics.Camera()
     private val lidM = android.graphics.Matrix()
     private var node: android.graphics.RenderNode? = null
@@ -234,7 +267,11 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
     private val listR = RectF()
     private val touchR = RectF()
 
-    fun appear() { appearAt = SystemClock.uptimeMillis(); openAt = 0L; splitAt = 0L; invalidate() }
+    /** Lid shut and waiting (screen off). */
+    private var closed = true
+    fun closeLid() { closed = true; openAt = 0L; splitAt = 0L; invalidate() }
+    val isClosed get() = closed
+    fun appear() { closed = false; appearAt = SystemClock.uptimeMillis(); openAt = 0L; splitAt = 0L; invalidate() }
     fun reset() { appear() }
     /** Back to the open console without replaying the lid (e.g. unlock was cancelled). */
     fun settle() { openAt = 0L; splitAt = 0L; invalidate() }
@@ -247,16 +284,20 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
     }
 
     private fun lidAngle(now: Long): Float {
-        val t = ((now - appearAt - 90) / 620f)
+        if (closed) return 180f
+        val t = ((now - appearAt - 60) / 680f)
         if (t <= 0f) return 180f
         if (t >= 1f) return 0f
-        return 180f * (1f - easeOutBack(t))
+        // gentle spring: swings up, overshoots a few degrees, settles
+        val c1 = 0.9f; val c3 = c1 + 1f; val u = t - 1f
+        return 180f * (1f - (1f + c3 * u * u * u + c1 * u * u))
     }
 
     private fun splitT(now: Long): Float {
         if (splitAt == 0L) return 0f
-        val t = ((now - splitAt) / 360f).coerceIn(0f, 1f)
-        return t * t
+        val t = ((now - splitAt) / 380f).coerceIn(0f, 1f)
+        // small pop apart, then accelerate away
+        return (t * t * (3f - 2f * t)) * 0.15f + t * t * t * 0.85f
     }
 
     override fun draw(canvas: Canvas) {
@@ -264,7 +305,6 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
         val lid = lidAngle(now)
         val sp = splitT(now)
         if (lid == 0f && sp == 0f) { super.draw(canvas); return }
-        if (appearAt != lidSoundFor && lid < 178f) { lidSoundFor = appearAt; host.sfx(Sfx.RETURN) }
         val w = width.toFloat(); val h = height.toFloat()
         val hy = hinge.centerY()
         // record the whole console once, then draw it as two halves
@@ -289,6 +329,13 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
         canvas.clipRect(0f, hy, w, h)
         canvas.translate(0f, sp * (h - hy + dp(20f)))
         drawFrame(canvas)
+        // the lid's shadow falls across the bottom screen while it's low
+        if (lid > 0f) {
+            val shade = (lid / 180f).coerceIn(0f, 1f)
+            p.style = Paint.Style.FILL; p.color = Color.BLACK
+            p.shader = LinearGradient(0f, hy, 0f, hy + (h - hy) * (0.3f + 0.7f * shade), Style.alpha(Color.BLACK, 0.55f * shade), 0x00000000, Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, hy, w, h, p); p.shader = null
+        }
         canvas.restore()
         // top half: swings up on its hinge when waking, flies up when splitting
         canvas.save()
@@ -304,9 +351,15 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
             canvas.concat(lidM)
         }
         if (lid > 90f) drawLidBack(canvas, w, hy)
-        else { canvas.clipRect(0f, 0f, w, hy); drawFrame(canvas) }
+        else {
+            canvas.clipRect(0f, 0f, w, hy); drawFrame(canvas)
+            // the screen catches less light while it's still tilted
+            val dim = (lid / 90f).coerceIn(0f, 1f) * 0.45f
+            if (dim > 0.01f) { p.style = Paint.Style.FILL; p.shader = null; p.color = Style.alpha(Color.BLACK, dim); canvas.drawRect(0f, 0f, w, hy, p) }
+        }
         canvas.restore()
-        if (lid != 0f || splitAt != 0L) postInvalidateOnAnimation()
+        if (sp > 0f) { p.style = Paint.Style.FILL; p.shader = null; p.color = Style.alpha(Color.BLACK, 0.5f * sp); canvas.drawRect(0f, 0f, w, h, p) }
+        if ((lid != 0f && !closed) || splitAt != 0L) postInvalidateOnAnimation()
     }
 
     /** Outside of the lid, seen while it's still closed. */
@@ -333,8 +386,8 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
     }
 
     // debug for screenshots
-    fun debugLid(ageMs: Long) { appearAt = SystemClock.uptimeMillis() - ageMs; lidSoundFor = appearAt }
-    fun debugSplit(ageMs: Long) { appearAt = -100000L; splitAt = SystemClock.uptimeMillis() - ageMs }
+    fun debugLid(ageMs: Long) { closed = false; appearAt = SystemClock.uptimeMillis() - ageMs }
+    fun debugSplit(ageMs: Long) { closed = false; appearAt = -100000L; splitAt = SystemClock.uptimeMillis() - ageMs }
 
     override fun layoutContent() {
         listR.set(botScreen.left + dp(12f), botScreen.top + dp(12f), botScreen.right - dp(12f), botScreen.top + botScreen.height() * 0.56f)
@@ -438,5 +491,5 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
         return true
     }
 
-    fun debugSettle() { appearAt = -100000L; lidSoundFor = appearAt }
+    fun debugSettle() { closed = false; appearAt = -100000L }
 }

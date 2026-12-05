@@ -17,12 +17,14 @@ import java.io.File
 /** Hosts the 3DS-style [SettingsView] and does the things only an activity can. */
 class SettingsActivity : Activity(), SettingsView.Host {
 
-    companion object { private const val REQ_IMPORT = 41; private const val REQ_SOUNDS = 42; private const val REQ_SLOT = 43 }
+    companion object { private const val REQ_IMPORT = 41; private const val REQ_SOUNDS = 42; private const val REQ_SLOT = 43; private const val REQ_MUSIC = 44 }
 
     private lateinit var prefs: Prefs
     private lateinit var view: SettingsView
     private lateinit var status: StatusSource
     private lateinit var sounds: SoundBank
+    private lateinit var deck: MusicDeck
+    private var onMusicPage = false
     private var pendingRelease: Updater.Release? = null
     private var busy = false
 
@@ -30,6 +32,7 @@ class SettingsActivity : Activity(), SettingsView.Host {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         sounds = SoundBank(this)
+        deck = MusicDeck(this)
         window.setDecorFitsSystemWindows(false)
         view = SettingsView(this, prefs, this)
         setContentView(view)
@@ -58,8 +61,8 @@ class SettingsActivity : Activity(), SettingsView.Host {
         view.refresh()
     }
 
-    override fun onPause() { super.onPause(); view.setRunning(false) }
-    override fun onDestroy() { super.onDestroy(); status.stop() }
+    override fun onPause() { super.onPause(); view.setRunning(false); deck.stop() }
+    override fun onDestroy() { super.onDestroy(); status.stop(); deck.release() }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { if (!view.back()) { @Suppress("DEPRECATION") super.onBackPressed() } }
@@ -148,6 +151,43 @@ class SettingsActivity : Activity(), SettingsView.Host {
             .onFailure { Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show() }
     }
 
+    // ------------------------------------------------------------------ background music
+
+    override fun musicOptions(forLock: Boolean) = MusicChoice.options(this, Themes.resolve(this, prefs.themeId), forLock)
+    private var pickingForLock = false
+
+    override fun pageChanged(p: SettingsView.Page) {
+        onMusicPage = p == SettingsView.Page.MUSIC
+        if (!onMusicPage) deck.stop()
+    }
+
+    override fun chooseMusic(key: String, forLock: Boolean) {
+        if (forLock) prefs.lockBgmChoice = key else prefs.bgmChoice = key
+        pickingForLock = forLock
+        previewMusic()
+    }
+
+    private fun previewMusic() {
+        val am = getSystemService(android.media.AudioManager::class.java)
+        if (am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL) {
+            Toast.makeText(this, "Your phone is on silent, so music won't play.", Toast.LENGTH_SHORT).show(); return
+        }
+        deck.setVolume(prefs.musicVolume / 100f * 0.8f)
+        val choice = if (pickingForLock) prefs.lockBgmChoice.let { if (it == "same") prefs.bgmChoice else it } else prefs.bgmChoice
+        deck.play(MusicChoice.resolve(this, choice, Themes.resolve(this, prefs.themeId))) { onMusicPage }
+    }
+
+    override fun pickMusicFile() {
+        pickingForLock = view.page == SettingsView.Page.MUSIC && view.musicForLock
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "application/octet-stream"))
+        }
+        runCatching { @Suppress("DEPRECATION") startActivityForResult(i, REQ_MUSIC) }
+            .onFailure { Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show() }
+    }
+
     override fun previewSound(id: Int) { sounds.enabled = true; sounds.play(id); sounds.enabled = prefs.sounds }
 
     override fun resetSound(id: Int) { SfxPacks.resetCustom(this, id); applyLook() }
@@ -215,6 +255,23 @@ class SettingsActivity : Activity(), SettingsView.Host {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_MUSIC) {
+            val u = data?.data
+            if (resultCode != RESULT_OK || u == null) return
+            Toast.makeText(this, "Loading song…", Toast.LENGTH_SHORT).show()
+            Thread {
+                val name = runCatching {
+                    contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                }.getOrNull() ?: "song"
+                val bytes = runCatching { contentResolver.openInputStream(u)!!.use { it.readBytes() } }.getOrNull()
+                val ok = bytes != null && bytes.size < 60_000_000 && runCatching { MusicChoice.setUserFile(this, name, bytes) }.getOrDefault(false)
+                runOnUiThread {
+                    if (ok) { if (pickingForLock) prefs.lockBgmChoice = "file" else prefs.bgmChoice = "file"; view.refresh(); previewMusic() }
+                    else Toast.makeText(this, if (bytes != null && bytes.size >= 60_000_000) "That song is too big (60 MB max)." else "Couldn't play that file as music.", Toast.LENGTH_LONG).show()
+                }
+            }.start()
+            return
+        }
         if (requestCode == REQ_SLOT) {
             val id = slotPicking; slotPicking = -1
             val u = data?.data

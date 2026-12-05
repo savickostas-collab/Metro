@@ -54,6 +54,20 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("topSize", 1).coerceIn(0, 2)
         set(v) = sp.edit().putInt("topSize", v).apply()
 
+    /** "theme", "track:N", "themebgm:<id>" or "file" */
+    var bgmChoice: String
+        get() = sp.getString("bgmChoice", "theme") ?: "theme"
+        set(v) = sp.edit().putString("bgmChoice", v).apply()
+
+    var lockMusic: Boolean
+        get() = sp.getBoolean("lockMusic", false)
+        set(v) = sp.edit().putBoolean("lockMusic", v).apply()
+
+    /** "same" (as HOME) or any [bgmChoice] value */
+    var lockBgmChoice: String
+        get() = sp.getString("lockBgm", "same") ?: "same"
+        set(v) = sp.edit().putString("lockBgm", v).apply()
+
     var sounds: Boolean
         get() = sp.getBoolean("sounds", true)
         set(v) = sp.edit().putBoolean("sounds", v).apply()

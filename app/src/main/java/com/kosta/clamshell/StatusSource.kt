@@ -25,6 +25,9 @@ class StatusSource(private val ctx: Context, private val target: ConsoleView) {
     private var netLevel = 0
     private var started = false
 
+    /** Extra work to do on every status refresh (e.g. notification count). */
+    var onPush: (() -> Unit)? = null
+
     val batteryPercent get() = battery
     val isCharging get() = charging
 
@@ -58,6 +61,7 @@ class StatusSource(private val ctx: Context, private val target: ConsoleView) {
         val dLong = DateFormat.format(DateFormat.getBestDateTimePattern(loc, "EEEEdMMMM"), now).toString()
         if (net == ConsoleView.NET_CELL) netLevel = cellLevel()
         target.setStatus(time, dShort, dLong, battery, charging, net, netLevel)
+        onPush?.invoke()
     }
 
     private fun cellLevel(): Int = runCatching {
