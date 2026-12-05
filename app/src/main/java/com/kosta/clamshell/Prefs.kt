@@ -1,0 +1,76 @@
+package com.kosta.clamshell
+
+import android.content.Context
+
+class Prefs(ctx: Context) {
+    private val sp = ctx.getSharedPreferences("clamshell", Context.MODE_PRIVATE)
+
+    var shell: Int
+        get() = sp.getInt("shell", 1).coerceIn(0, Style.SHELLS.size - 1)
+        set(v) = sp.edit().putInt("shell", v).apply()
+
+    /** 0 = follow system, 1 = light, 2 = dark */
+    var theme: Int
+        get() = sp.getInt("theme", 0)
+        set(v) = sp.edit().putInt("theme", v).apply()
+
+    /** Theme id: a built-in id or "custom:<folder>". */
+    var themeId: String
+        get() = sp.getString("themeId", null) ?: when (theme) { 1 -> "basic_white"; 2 -> "basic_black"; else -> "basic" }
+        set(v) = sp.edit().putString("themeId", v).apply()
+
+    var music: Boolean
+        get() = sp.getBoolean("music", true)
+        set(v) = sp.edit().putBoolean("music", v).apply()
+
+    /** 0..100 */
+    var musicVolume: Int
+        get() = sp.getInt("musicVolume", 55)
+        set(v) = sp.edit().putInt("musicVolume", v.coerceIn(0, 100)).apply()
+
+    var autoUpdateCheck: Boolean
+        get() = sp.getBoolean("autoUpdate", true)
+        set(v) = sp.edit().putBoolean("autoUpdate", v).apply()
+
+    var lastUpdateCheck: Long
+        get() = sp.getLong("lastUpdateCheck", 0L)
+        set(v) = sp.edit().putLong("lastUpdateCheck", v).apply()
+
+    /** Newest build seen on GitHub (0 = none). */
+    var latestSeen: Int
+        get() = sp.getInt("latestSeen", 0)
+        set(v) = sp.edit().putInt("latestSeen", v).apply()
+
+    var sounds: Boolean
+        get() = sp.getBoolean("sounds", true)
+        set(v) = sp.edit().putBoolean("sounds", v).apply()
+
+    var tilt: Boolean
+        get() = sp.getBoolean("tilt", true)
+        set(v) = sp.edit().putBoolean("tilt", v).apply()
+
+    var oneTap: Boolean
+        get() = sp.getBoolean("oneTap", false)
+        set(v) = sp.edit().putBoolean("oneTap", v).apply()
+
+    var rows: Int
+        get() = sp.getInt("rows", 5).coerceIn(HomeView.MIN_ROWS, HomeView.MAX_ROWS)
+        set(v) = sp.edit().putInt("rows", v).apply()
+
+    var layoutInitialized: Boolean
+        get() = sp.getBoolean("layoutInit", false)
+        set(v) = sp.edit().putBoolean("layoutInit", v).apply()
+
+    /** Slot layout; null = empty slot. */
+    var layout: List<String?>
+        get() {
+            val raw = sp.getString("layout", null) ?: return emptyList()
+            if (raw.isEmpty()) return emptyList()
+            return raw.split('\n').map { it.ifEmpty { null } }
+        }
+        set(v) = sp.edit().putString("layout", v.joinToString("\n") { it ?: "" }).apply()
+
+    fun resetLayout() {
+        sp.edit().remove("layout").putBoolean("layoutInit", false).apply()
+    }
+}

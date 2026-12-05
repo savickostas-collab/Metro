@@ -1,0 +1,10 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+/sheet_*.png
+/contact.png
+/idle_top.png
+.kotlin/
