@@ -11,6 +11,22 @@
     <string name="system_settings">Phone settings</string>
     <string name="not_available">Not available on this phone</string>
     <string name="cant_open">Couldn\'t open %1$s</string>
+    <string name="settings_title">DualScreen %1$s</string>
+    <string name="check_updates">Check for updates</string>
+    <string name="checking_updates">Checking for updates…</string>
+    <string name="up_to_date">You\'re on the latest version</string>
+    <string name="update_check_failed">Couldn\'t reach GitHub to check for updates</string>
+    <string name="update_available">Update available (build %1$d)</string>
+    <string name="update_default_notes">A new version of DualScreen is ready.</string>
+    <string name="update_now">Update</string>
+    <string name="later">Later</string>
+    <string name="updating">Updating DualScreen</string>
+    <string name="downloading">Downloading… %1$d%%</string>
+    <string name="installing">Installing…</string>
+    <string name="update_failed">Update failed: %1$s</string>
+    <string name="allow_installs_title">One-time permission</string>
+    <string name="allow_installs_message">To update itself, DualScreen needs permission to install apps. Turn on "Allow from this source", then come back and tap Update again.</string>
+    <string name="open_settings">Open settings</string>
     <string name="battery">%1$d%%</string>
     <string name="battery_charging">⚡ %1$d%%</string>
 </resources>

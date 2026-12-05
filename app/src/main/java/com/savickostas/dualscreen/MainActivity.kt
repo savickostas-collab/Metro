@@ -7,8 +7,13 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.LauncherApps
 import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -25,11 +30,13 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import java.io.File
 import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
@@ -37,12 +44,15 @@ class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("dualscreen", MODE_PRIVATE) }
     private val launcherApps by lazy { getSystemService(LauncherApps::class.java) }
     private val io = Executors.newSingleThreadExecutor()
+    private val net = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
     private lateinit var root: LinearLayout
     private lateinit var topScreen: FrameLayout
     private lateinit var bottomScreen: LinearLayout
-    private lateinit var hinge: View
+    private lateinit var divider: View
+    private lateinit var backdrop: ImageView
+    private lateinit var statusRow: View
     private lateinit var grid: RecyclerView
     private lateinit var layoutManager: GridLayoutManager
     private lateinit var adapter: AppGridAdapter
@@ -55,6 +65,7 @@ class MainActivity : ComponentActivity() {
 
     private var theme: DsTheme = Themes.all.first()
     private var selected: AppEntry? = null
+    private var updateBusy = false
 
     // Zoom = how many rows of icons fit on the bottom screen.
     private val rowOptions = intArrayOf(1, 2, 3, 4, 5, 6)
@@ -80,7 +91,9 @@ class MainActivity : ComponentActivity() {
         root = findViewById(R.id.root)
         topScreen = findViewById(R.id.topScreen)
         bottomScreen = findViewById(R.id.bottomScreen)
-        hinge = findViewById(R.id.hinge)
+        divider = findViewById(R.id.divider)
+        backdrop = findViewById(R.id.backdrop)
+        statusRow = findViewById(R.id.statusRow)
         grid = findViewById(R.id.grid)
         idleView = findViewById(R.id.idleView)
         selectedView = findViewById(R.id.selectedView)
@@ -88,10 +101,18 @@ class MainActivity : ComponentActivity() {
         selectedLabel = findViewById(R.id.selectedLabel)
         batteryText = findViewById(R.id.battery)
 
-        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+        // Draw behind the status/nav bars; the top screen's colours run up under the clock.
+        val d = resources.displayMetrics.density
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            statusRow.setPadding((20 * d).toInt() + bars.left, (10 * d).toInt() + bars.top, (20 * d).toInt() + bars.right, 0)
+            topScreen.setPadding(bars.left, 0, bars.right, 0)
+            bottomScreen.setPadding(bars.left, 0, bars.right, bars.bottom)
             insets
+        }
+
+        if (Build.VERSION.SDK_INT >= 31) {
+            backdrop.setRenderEffect(RenderEffect.createBlurEffect(90f, 90f, Shader.TileMode.CLAMP))
         }
 
         theme = Themes.byName(prefs.getString("theme", null))
@@ -122,6 +143,7 @@ class MainActivity : ComponentActivity() {
         launcherApps.registerCallback(appsChanged, main)
         applyTheme()
         reloadApps()
+        maybeAutoCheckForUpdate()
     }
 
     override fun onResume() {
@@ -148,6 +170,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         launcherApps.unregisterCallback(appsChanged)
         io.shutdownNow()
+        net.shutdownNow()
         super.onDestroy()
     }
 
@@ -158,9 +181,8 @@ class MainActivity : ComponentActivity() {
             val apps = try { AppLoader.load(this) } catch (e: Exception) { emptyList() }
             main.post {
                 adapter.apps = apps
-                // Keep the selection if the app still exists.
                 val key = selected?.key
-                select(apps.firstOrNull { it.key == key })
+                select(apps.firstOrNull { it.key == key }, animate = false)
             }
         }
     }
@@ -169,21 +191,31 @@ class MainActivity : ComponentActivity() {
         if (selected?.key == app.key) launch(app) else select(app)
     }
 
-    private fun select(app: AppEntry?) {
+    private fun select(app: AppEntry?, animate: Boolean = true) {
         selected = app
         adapter.selectedKey = app?.key
+        val dur = if (animate) 180L else 0L
         if (app == null) {
+            backdrop.animate().alpha(0f).setDuration(dur).start()
             selectedView.visibility = View.GONE
             idleView.visibility = View.VISIBLE
+            idleView.alpha = 0f
+            idleView.animate().alpha(1f).setDuration(dur).start()
         } else {
             selectedIcon.setImageDrawable(app.icon)
             selectedLabel.text = app.label
+            if (Build.VERSION.SDK_INT >= 31) {
+                backdrop.setImageDrawable(app.icon.constantState?.newDrawable()?.mutate() ?: app.icon)
+                backdrop.animate().alpha(if (theme.isLight) 0.55f else 0.45f).setDuration(dur).start()
+            }
             idleView.visibility = View.GONE
             selectedView.visibility = View.VISIBLE
-            selectedView.alpha = 0f
-            selectedView.scaleX = 0.92f
-            selectedView.scaleY = 0.92f
-            selectedView.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140).start()
+            if (animate) {
+                selectedView.alpha = 0f
+                selectedView.scaleX = 0.9f
+                selectedView.scaleY = 0.9f
+                selectedView.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(dur).start()
+            }
         }
     }
 
@@ -236,24 +268,38 @@ class MainActivity : ComponentActivity() {
         else getString(R.string.battery, pct)
     }
 
-    // ---------- settings & themes ----------
+    // ---------- settings ----------
 
     private fun showSettings() {
+        val items = arrayOf(
+            getString(R.string.theme),
+            getString(R.string.check_updates),
+            getString(R.string.set_default),
+            getString(R.string.system_settings),
+        )
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.settings_title, versionName()))
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> showThemePicker()
+                    1 -> checkForUpdate(manual = true)
+                    2 -> startActivitySafely(Intent(Settings.ACTION_HOME_SETTINGS))
+                    3 -> startActivitySafely(Intent(Settings.ACTION_SETTINGS))
+                }
+            }
+            .show()
+    }
+
+    private fun showThemePicker() {
         val names = Themes.all.map { it.name }.toTypedArray()
-        val current = Themes.all.indexOf(theme)
         AlertDialog.Builder(this)
             .setTitle(R.string.theme)
-            .setSingleChoiceItems(names, current) { dialog, which ->
+            .setSingleChoiceItems(names, Themes.all.indexOf(theme)) { dialog, which ->
                 theme = Themes.all[which]
                 prefs.edit().putString("theme", theme.name).apply()
                 applyTheme()
+                select(selected, animate = false)
                 dialog.dismiss()
-            }
-            .setPositiveButton(R.string.set_default) { _, _ ->
-                startActivitySafely(Intent(Settings.ACTION_HOME_SETTINGS))
-            }
-            .setNeutralButton(R.string.system_settings) { _, _ ->
-                startActivitySafely(Intent(Settings.ACTION_SETTINGS))
             }
             .show()
     }
@@ -264,32 +310,133 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // ---------- updates ----------
+
+    private fun versionCode(): Long =
+        packageManager.getPackageInfo(packageName, 0).let {
+            if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else @Suppress("DEPRECATION") it.versionCode.toLong()
+        }
+
+    private fun versionName(): String = packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
+
+    /** Quietly checks at most once every 6 hours when the launcher starts. */
+    private fun maybeAutoCheckForUpdate() {
+        val last = prefs.getLong("lastUpdateCheck", 0)
+        if (System.currentTimeMillis() - last < 6 * 60 * 60 * 1000L) return
+        checkForUpdate(manual = false)
+    }
+
+    private fun checkForUpdate(manual: Boolean) {
+        if (updateBusy) return
+        updateBusy = true
+        if (manual) Toast.makeText(this, R.string.checking_updates, Toast.LENGTH_SHORT).show()
+        net.execute {
+            val release = try { Updater.fetchLatest() } catch (_: Exception) { null }
+            main.post {
+                updateBusy = false
+                if (isFinishing || isDestroyed) return@post
+                prefs.edit().putLong("lastUpdateCheck", System.currentTimeMillis()).apply()
+                when {
+                    release == null ->
+                        if (manual) Toast.makeText(this, R.string.update_check_failed, Toast.LENGTH_SHORT).show()
+                    release.versionCode <= versionCode() ->
+                        if (manual) Toast.makeText(this, R.string.up_to_date, Toast.LENGTH_SHORT).show()
+                    else -> offerUpdate(release)
+                }
+            }
+        }
+    }
+
+    private fun offerUpdate(release: Updater.Release) {
+        val notes = release.notes.trim().take(600)
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.update_available, release.versionCode))
+            .setMessage(notes.ifEmpty { getString(R.string.update_default_notes) })
+            .setPositiveButton(R.string.update_now) { _, _ -> startUpdate(release) }
+            .setNegativeButton(R.string.later, null)
+            .show()
+    }
+
+    private fun startUpdate(release: Updater.Release) {
+        // Android needs a one-time "allow this app to install apps" switch.
+        if (!packageManager.canRequestPackageInstalls()) {
+            AlertDialog.Builder(this)
+                .setTitle(R.string.allow_installs_title)
+                .setMessage(R.string.allow_installs_message)
+                .setPositiveButton(R.string.open_settings) { _, _ ->
+                    startActivitySafely(
+                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")),
+                    )
+                }
+                .setNegativeButton(R.string.later, null)
+                .show()
+            return
+        }
+
+        val progressText = TextView(this).apply {
+            val p = (24 * resources.displayMetrics.density).toInt()
+            setPadding(p, p / 2, p, 0)
+            text = getString(R.string.downloading, 0)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.updating)
+            .setView(progressText)
+            .setCancelable(false)
+            .show()
+
+        updateBusy = true
+        net.execute {
+            val apk = File(cacheDir, "update.apk")
+            try {
+                Updater.download(release.apkUrl, apk) { pct ->
+                    main.post { progressText.text = getString(R.string.downloading, pct) }
+                }
+                main.post { progressText.text = getString(R.string.installing) }
+                Updater.install(this, apk)
+                main.post { updateBusy = false; dialog.dismiss() }
+            } catch (e: Exception) {
+                main.post {
+                    updateBusy = false
+                    dialog.dismiss()
+                    Toast.makeText(this, getString(R.string.update_failed, e.message ?: "?"), Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    // ---------- theming ----------
+
     private fun applyTheme() {
         val d = resources.displayMetrics.density
         val t = theme
 
-        root.setBackgroundColor(t.body)
-        window.statusBarColor = t.body
-        window.navigationBarColor = t.body
-        WindowCompat.getInsetsController(window, root).apply {
-            val lightBody = isLightColor(t.body)
-            isAppearanceLightStatusBars = lightBody
-            isAppearanceLightNavigationBars = lightBody
-        }
-
-        fun screen() = GradientDrawable(
+        topScreen.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(t.screenTop, t.screenBottom),
-        ).apply {
-            cornerRadius = 18 * d
-            setStroke((3 * d).toInt(), t.bezel)
-        }
-        topScreen.background = screen()
-        bottomScreen.background = screen()
+        )
+        bottomScreen.background = DotPatternDrawable(
+            top = ColorUtils.blendARGB(t.screenTop, t.screenBottom, 0.35f),
+            bottom = t.screenBottom,
+            dotColor = ColorUtils.setAlphaComponent(t.tileStroke, if (t.isLight) 140 else 110),
+            spacing = 18 * d,
+            radius = 1.6f * d,
+        )
+        root.setBackgroundColor(t.screenBottom)
 
-        hinge.background = GradientDrawable(
+        divider.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(t.hinge, darken(t.hinge), t.hinge),
-        ).apply { cornerRadius = 7 * d }
+            intArrayOf(
+                ColorUtils.setAlphaComponent(t.bezel, 70),
+                ColorUtils.setAlphaComponent(t.bezel, 200),
+                ColorUtils.setAlphaComponent(t.bezel, 70),
+            ),
+        )
+
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        WindowCompat.getInsetsController(window, root).apply {
+            isAppearanceLightStatusBars = ColorUtils.calculateLuminance(t.screenTop) > 0.5
+            isAppearanceLightNavigationBars = ColorUtils.calculateLuminance(t.screenBottom) > 0.5
+        }
 
         listOf<TextView>(
             findViewById(R.id.dateClock), batteryText, findViewById<TextClock>(R.id.bigClock), selectedLabel,
@@ -297,30 +444,20 @@ class MainActivity : ComponentActivity() {
         listOf<TextView>(findViewById(R.id.idleHint), findViewById(R.id.selectedHint))
             .forEach { it.setTextColor(t.subText) }
 
-        listOf<ImageButton>(findViewById(R.id.settingsButton), findViewById(R.id.zoomIn), findViewById(R.id.zoomOut))
-            .forEach { b ->
-                b.imageTintList = ColorStateList.valueOf(t.accent)
-                b.background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(t.tile)
-                    setStroke((1 * d).toInt(), t.tileStroke)
-                }
-            }
+        val pillColor = ColorUtils.setAlphaComponent(t.tile, 215)
+        findViewById<ImageButton>(R.id.settingsButton).apply {
+            imageTintList = ColorStateList.valueOf(t.accent)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(pillColor) }
+            elevation = 2 * d
+        }
+        findViewById<View>(R.id.zoomPill).apply {
+            background = GradientDrawable().apply { cornerRadius = 19 * d; setColor(pillColor) }
+            elevation = 2 * d
+        }
+        findViewById<View>(R.id.zoomDivider).setBackgroundColor(t.tileStroke)
+        listOf<ImageButton>(findViewById(R.id.zoomIn), findViewById(R.id.zoomOut))
+            .forEach { it.imageTintList = ColorStateList.valueOf(t.accent) }
 
         adapter.theme = t
-    }
-
-    private fun isLightColor(color: Int): Boolean {
-        val r = (color shr 16) and 0xFF
-        val g = (color shr 8) and 0xFF
-        val b = color and 0xFF
-        return (0.299 * r + 0.587 * g + 0.114 * b) > 150
-    }
-
-    private fun darken(color: Int): Int {
-        val r = (((color shr 16) and 0xFF) * 0.7).toInt()
-        val g = (((color shr 8) and 0xFF) * 0.7).toInt()
-        val b = ((color and 0xFF) * 0.7).toInt()
-        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     }
 }

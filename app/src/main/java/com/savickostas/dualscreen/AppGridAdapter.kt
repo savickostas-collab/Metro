@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
+import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.RecyclerView
 
 /**
@@ -54,17 +55,23 @@ class AppGridAdapter(
             height = tileSize
         }
 
-        val gap = (tileSize * 0.07f).toInt()
+        val gap = (tileSize * 0.09f).toInt()
         (holder.tile.layoutParams as FrameLayout.LayoutParams).setMargins(gap, gap, gap, gap)
 
-        holder.tile.background = GradientDrawable().apply {
-            cornerRadius = tileSize * 0.16f
-            setColor(theme.tile)
+        holder.tile.background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(theme.tile, ColorUtils.blendARGB(theme.tile, theme.tileStroke, 0.35f)),
+        ).apply {
+            cornerRadius = tileSize * 0.2f
             if (selected) setStroke((3 * density).toInt(), theme.accent)
-            else setStroke((1 * density).toInt(), theme.tileStroke)
+        }
+        holder.tile.elevation = (if (selected) 8f else 3f) * density
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            holder.tile.outlineSpotShadowColor = if (selected) theme.accent else 0xFF000000.toInt()
+            holder.tile.outlineAmbientShadowColor = if (selected) theme.accent else 0xFF000000.toInt()
         }
 
-        val pad = (tileSize * 0.14f).toInt()
+        val pad = (tileSize * 0.12f).toInt()
         holder.icon.setPadding(pad, pad, pad, pad)
         holder.icon.setImageDrawable(app.icon)
         holder.icon.contentDescription = app.label

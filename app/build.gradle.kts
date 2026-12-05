@@ -11,8 +11,10 @@ android {
         applicationId = "com.savickostas.dualscreen"
         minSdk = 26
         targetSdk = 35
-        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+        // CI sets VERSION_CODE (run number + 1); hand-built APKs are version 1.
+        val code = (System.getenv("VERSION_CODE") ?: "1").toInt()
+        versionCode = code
+        versionName = "build $code"
     }
 
     // Same key on every build, so new APKs install over old ones without uninstalling.

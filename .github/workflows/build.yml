@@ -14,6 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Hand-built APKs are version 1, so every CI build (run number + 1) counts as newer.
+      - name: Set version
+        run: echo "VERSION_CODE=$(( GITHUB_RUN_NUMBER + 1 ))" >> "$GITHUB_ENV"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -32,9 +36,11 @@ jobs:
           name: DualScreen-apk
           path: DualScreen.apk
 
-      # A release per build, so you can download the APK straight from your phone.
+      # Each build becomes a release tagged v<versionCode>; the app's updater reads the latest one.
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
-          name: DualScreen build ${{ github.run_number }}
+          tag_name: v${{ env.VERSION_CODE }}
+          name: DualScreen build ${{ env.VERSION_CODE }}
+          body: ${{ github.event.head_commit.message }}
           files: DualScreen.apk
+          make_latest: true
