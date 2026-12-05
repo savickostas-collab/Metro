@@ -17,7 +17,7 @@ import java.io.File
 /** Hosts the 3DS-style [SettingsView] and does the things only an activity can. */
 class SettingsActivity : Activity(), SettingsView.Host {
 
-    companion object { private const val REQ_IMPORT = 41; private const val REQ_SOUNDS = 42 }
+    companion object { private const val REQ_IMPORT = 41; private const val REQ_SOUNDS = 42; private const val REQ_SLOT = 43 }
 
     private lateinit var prefs: Prefs
     private lateinit var view: SettingsView
@@ -134,6 +134,32 @@ class SettingsActivity : Activity(), SettingsView.Host {
 
     // ------------------------------------------------------------------ custom sounds
 
+    private var slotPicking = -1
+
+    override fun pickSoundFor(id: Int) {
+        slotPicking = id
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "application/octet-stream"))
+        }
+        runCatching { @Suppress("DEPRECATION") startActivityForResult(i, REQ_SLOT) }
+            .onFailure { Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show() }
+    }
+
+    override fun previewSound(id: Int) { sounds.enabled = true; sounds.play(id); sounds.enabled = prefs.sounds }
+
+    override fun resetSound(id: Int) { SfxPacks.resetCustom(this, id); applyLook() }
+
+    override fun isCustomSound(id: Int) = SfxPacks.custom(this).containsKey(id)
+
+    override fun soundSource(id: Int): String {
+        SfxPacks.custom(this)[id]?.let { return "Your file" }
+        val t = Themes.resolve(this, prefs.themeId)
+        if (prefs.themeSfx && t is ImportedTheme && t.sfxFiles().containsKey(id)) return "From the theme"
+        return "Built-in"
+    }
+
     override fun customSounds(): List<String> =
         SfxPacks.custom(this).keys.sorted().map { Sfx.NAMES[it]!![0] }
 
@@ -188,6 +214,27 @@ class SettingsActivity : Activity(), SettingsView.Host {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_SLOT) {
+            val id = slotPicking; slotPicking = -1
+            val u = data?.data
+            if (resultCode != RESULT_OK || u == null || id < 0) return
+            Thread {
+                val name = runCatching {
+                    contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                }.getOrNull() ?: "sound"
+                val bytes = runCatching { contentResolver.openInputStream(u)!!.use { it.readBytes() } }.getOrNull()
+                val ok = bytes != null && bytes.size < 8_000_000 && runCatching { SfxPacks.setCustom(this, id, name, bytes) }.getOrDefault(false)
+                runOnUiThread {
+                    if (ok) {
+                        applyLook()
+                        view.refresh()
+                        // SoundPool loads in the background; play once it's ready
+                        view.postDelayed({ previewSound(id) }, 350)
+                    } else Toast.makeText(this, if (bytes != null && bytes.size >= 8_000_000) "That file is too big for a sound effect." else "Couldn't use that file as a sound.", Toast.LENGTH_LONG).show()
+                }
+            }.start()
+            return
+        }
         if ((requestCode != REQ_IMPORT && requestCode != REQ_SOUNDS) || resultCode != RESULT_OK || data == null) return
         val uris = ArrayList<Uri>()
         data.clipData?.let { cd -> for (k in 0 until cd.itemCount) uris.add(cd.getItemAt(k).uri) }

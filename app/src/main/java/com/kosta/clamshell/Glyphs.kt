@@ -33,6 +33,8 @@ object Glyphs {
     const val BACK = 21
     const val SHELL = 22
     const val CHECK = 23
+    const val PLAY = 24
+    const val CLOSE = 25
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val hole = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -194,6 +196,14 @@ object Glyphs {
             CHECK -> {
                 stroke.strokeWidth = 3f
                 c.drawLine(4.5f, 12.5f, 9.5f, 17.5f, stroke); c.drawLine(9.5f, 17.5f, 19.5f, 6.5f, stroke)
+            }
+            PLAY -> {
+                val pl = Path(); pl.moveTo(7.5f, 4.5f); pl.lineTo(19.5f, 12f); pl.lineTo(7.5f, 19.5f); pl.close()
+                c.drawPath(pl, fill)
+            }
+            CLOSE -> {
+                stroke.strokeWidth = 2.8f
+                c.drawLine(6.5f, 6.5f, 17.5f, 17.5f, stroke); c.drawLine(17.5f, 6.5f, 6.5f, 17.5f, stroke)
             }
             CLOCK -> {
                 stroke.strokeWidth = 2f

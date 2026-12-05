@@ -177,6 +177,11 @@ class ScreenshotTest {
         override fun importSounds() {}
         override fun clearSounds() {}
         override fun customSounds() = listOf("select", "launch")
+        override fun pickSoundFor(id: Int) {}
+        override fun previewSound(id: Int) {}
+        override fun resetSound(id: Int) {}
+        override fun soundSource(id: Int) = if (id == Sfx.SELECT) "Your file" else "Built-in"
+        override fun isCustomSound(id: Int) = id == Sfx.SELECT
     }
 
     @Test fun settingsPages() {

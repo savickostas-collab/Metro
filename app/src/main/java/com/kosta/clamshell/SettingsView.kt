@@ -48,6 +48,12 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
         fun importSounds()
         fun clearSounds()
         fun customSounds(): List<String>
+        fun pickSoundFor(id: Int)
+        fun previewSound(id: Int)
+        fun resetSound(id: Int)
+        /** "Built-in", "From theme" or the file name. */
+        fun soundSource(id: Int): String
+        fun isCustomSound(id: Int): Boolean
     }
 
     enum class Page(val title: String, val glyph: Int, val desc: String) {
@@ -55,6 +61,7 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
         THEMES("Themes", Glyphs.PALETTE, "Touch a theme to try it right away. Real 3DS themes can be imported from a Theme Plaza .zip, or a body_LZ.bin plus BGM.bcstm."),
         COLOR("Console Color", Glyphs.SHELL, "The colour of the console body around the screens."),
         SOUND("Sound", Glyphs.MUSIC, "Each theme has its own music. It only plays on the HOME screen, stays quiet in silent mode and never plays over other music."),
+        SOUNDS("Sound Effects", Glyphs.BELL, "Touch a sound to choose any audio file from your phone for it. ▶ plays it, × goes back to the built-in one."),
         HOME("HOME Menu", Glyphs.GRID, "How the HOME Menu's icon grid behaves."),
         LOCK("Lock Screen", Glyphs.LOCK, "A 3DS-style screen when you wake your phone. Touch it to open; your PIN or fingerprint is still asked for as usual."),
         UPDATE("System Update", Glyphs.DOWNLOAD, "New builds come from the clamshell branch of your Metro repo. When one is waiting, the light on the left of the hinge blinks."),
@@ -85,6 +92,7 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
         private const val K_THEME = 5
         private const val K_SWATCH = 6
         private const val K_TEXT = 7
+        private const val K_SLOT = 8
         private const val BACK_ID = 900
     }
 
@@ -136,6 +144,7 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
     /** Back: modal > sub page > close. */
     fun back(): Boolean {
         if (modal != null) { modal = null; invalidate(); return true }
+        if (page == Page.SOUNDS) { host.sfx(Sfx.BACK); open(Page.SOUND, -1); return true }
         if (page != Page.MAIN) { host.sfx(Sfx.BACK); open(Page.MAIN, -1); return true }
         return false
     }
@@ -191,16 +200,30 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
                 }
             }
             Page.SOUND -> {
+                action("Change sounds one by one", Glyphs.BELL, "Pick your own audio file for each sound: selecting, opening apps, going back and more.", primary = true) { go(Page.SOUNDS) }
                 toggle("Background music", Glyphs.MUSIC, "Plays the theme's music on the HOME screen.", listOf("On", "Off"), onOff(prefs.music)) { prefs.music = it == 0 }
                 items.add(Item(K_SLIDER, "Music volume", "How loud the background music plays.", Glyphs.MUSIC, value = prefs.musicVolume) { prefs.musicVolume = it })
                 toggle("Sound effects", Glyphs.BELL, "Little sounds when you touch icons and buttons.", listOf("On", "Off"), onOff(prefs.sounds)) { prefs.sounds = it == 0; host.applyLook() }
                 toggle("Theme sound effects", Glyphs.PALETTE, "Imported 3DS themes that come with their own sound effects use them instead of the built-in ones.",
                     listOf("Use them", "Built-in"), if (prefs.themeSfx) 0 else 1) { prefs.themeSfx = it == 0; host.applyLook() }
+            }
+            Page.SOUNDS -> {
+                for (id in Sfx.ORDER) {
+                    val custom = host.isCustomSound(id)
+                    items.add(Item(K_SLOT, Sfx.LABELS[id]!!, "Touch to choose any audio file from your phone for “${Sfx.LABELS[id]}”. ▶ plays it" +
+                            (if (custom) ", × goes back to the built-in sound." else "."), Glyphs.MUSIC,
+                        value = id, primary = custom) { what ->
+                        when (what) {
+                            0 -> { host.sfx(Sfx.BUTTON); host.pickSoundFor(id) }
+                            1 -> host.previewSound(id)
+                            2 -> { host.resetSound(id); host.sfx(Sfx.BACK); refresh() }
+                        }
+                    })
+                }
                 val mine = host.customSounds()
-                if (mine.isNotEmpty()) text("Your own sounds: " + mine.joinToString(", ") + ".", Glyphs.MUSIC)
-                action("Use my own sound files", Glyphs.DOWNLOAD, "Pick audio files named select, launch, back, button, tick, drag, drop, return or error (WAV, OGG or MP3), or a .zip of them. Each replaces that sound.") { host.importSounds() }
-                if (mine.isNotEmpty()) action("Remove my sounds", Glyphs.TRASH, "Go back to the built-in (or theme) sounds.") {
-                    modal = Modal("Remove your own sound files?", "Remove") { host.clearSounds() }
+                action("Add several named files", Glyphs.DOWNLOAD, "Pick many files at once, or a .zip. They must be named select, launch, return, back, button, tick, drag, drop or error.") { host.importSounds() }
+                if (mine.isNotEmpty()) action("Remove all my sounds", Glyphs.TRASH, "Go back to the built-in (or theme) sounds.") {
+                    modal = Modal("Remove all your own sounds?", "Remove") { host.clearSounds() }
                 }
             }
             Page.HOME -> {
@@ -297,6 +320,7 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
                 K_TOGGLE -> { it.r.set(pad, y, w - pad, y + dp(86f)); y += dp(86f) + pad }
                 K_SLIDER -> { it.r.set(pad, y, w - pad, y + dp(78f)); y += dp(78f) + pad }
                 K_STEPPER -> { it.r.set(pad, y, w - pad, y + dp(62f)); y += dp(62f) + pad }
+                K_SLOT -> { it.r.set(pad, y, w - pad, y + dp(58f)); y += dp(58f) + pad }
                 K_TEXT -> {
                     descPaint.reset(); descPaint.isAntiAlias = true; descPaint.typeface = fontReg; descPaint.textSize = dp(13.5f)
                     val lw = (w - pad * 2 - dp(56f)).toInt().coerceAtLeast(10)
@@ -331,7 +355,11 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
 
         // breadcrumb pill
         tp.reset(); tp.textAlign = Paint.Align.LEFT; tp.isAntiAlias = true; tp.typeface = fontBold; tp.textSize = dp(11f); tp.letterSpacing = 0.08f
-        val crumb = if (page == Page.MAIN) "SYSTEM SETTINGS" else "SYSTEM SETTINGS  ›  " + page.title.uppercase()
+        val crumb = when (page) {
+            Page.MAIN -> "SYSTEM SETTINGS"
+            Page.SOUNDS -> "SETTINGS  ›  SOUND  ›  EFFECTS"
+            else -> "SYSTEM SETTINGS  ›  " + page.title.uppercase()
+        }
         val cw = tp.measureText(crumb) + dp(20f)
         tmp.set(stage.left + dp(10f), stage.top + dp(8f), stage.left + dp(10f) + cw, stage.top + dp(30f))
         p.style = Paint.Style.FILL; p.shader = null; p.color = Style.alpha(pal.plate, 0.9f)
@@ -433,6 +461,12 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
         minus.set(plus.left - dp(56f) - s, cy - s / 2, plus.left - dp(56f), cy + s / 2)
     }
     private val rMinus = RectF(); private val rPlus = RectF(); private val rTrack = RectF()
+    private val rPlay = RectF(); private val rReset = RectF()
+    private fun slotRects(it: Item) {
+        val s = dp(38f); val cy = it.r.centerY()
+        rPlay.set(it.r.right - dp(10f) - s, cy - s / 2, it.r.right - dp(10f), cy + s / 2)
+        rReset.set(rPlay.left - dp(8f) - s, cy - s / 2, rPlay.left - dp(8f), cy + s / 2)
+    }
 
     private fun drawItem(c: Canvas, it: Item, pressed: Boolean, now: Long) {
         val r = it.r
@@ -503,6 +537,18 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
                 drawPanelButton(c, rMinus, false, Glyphs.MINUS, it.value > it.min)
                 drawPanelButton(c, rPlus, false, Glyphs.PLUS, it.value < it.max)
                 label(c, it.value.toString(), (rMinus.right + rPlus.left) / 2, r.centerY() + dp(8f), dp(22f), pal.text, align = Paint.Align.CENTER)
+            }
+            K_SLOT -> {
+                card(c, r, pressed)
+                val dy = if (pressed) dp(1f) else 0f
+                Glyphs.draw(c, Glyphs.MUSIC, r.left + dp(22f), r.centerY() + dy, dp(18f), if (it.primary) pal.accent else pal.glyph, pal.btnTop)
+                slotRects(it)
+                val textR = (if (it.primary) rReset.left else rPlay.left) - dp(8f)
+                label(c, it.label, r.left + dp(40f), r.top + dp(25f) + dy, dp(14.5f), pal.text, maxW = textR - r.left - dp(40f))
+                label(c, host.soundSource(it.value), r.left + dp(40f), r.top + dp(44f) + dy, dp(12f),
+                    if (it.primary) pal.accent else pal.subtext, false, maxW = textR - r.left - dp(40f))
+                drawPanelButton(c, rPlay, false, Glyphs.PLAY, true)
+                if (it.primary) drawPanelButton(c, rReset, false, Glyphs.CLOSE, true)
             }
             K_TEXT -> {
                 card(c, r)
@@ -719,6 +765,14 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
                 stepRects(it, rMinus, rPlus)
                 if (RectF(rMinus).apply { inset(-dp(8f), -dp(8f)) }.contains(cx, cy)) it.act?.invoke(-1)
                 else if (RectF(rPlus).apply { inset(-dp(8f), -dp(8f)) }.contains(cx, cy)) it.act?.invoke(1)
+            }
+            K_SLOT -> {
+                slotRects(it)
+                when {
+                    RectF(rPlay).apply { inset(-dp(6f), -dp(8f)) }.contains(cx, cy) -> it.act?.invoke(1)
+                    it.primary && RectF(rReset).apply { inset(-dp(6f), -dp(8f)) }.contains(cx, cy) -> it.act?.invoke(2)
+                    else -> it.act?.invoke(0)
+                }
             }
             K_SLIDER, K_TEXT -> {}
             else -> it.act?.invoke(0)

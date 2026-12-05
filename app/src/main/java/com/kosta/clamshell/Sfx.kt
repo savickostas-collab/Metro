@@ -43,6 +43,13 @@ object Sfx {
         RETURN to listOf("return", "home", "lid", "openlid"),
     )
 
+    /** Friendly names for the settings screen. */
+    val LABELS: Map<Int, String> = mapOf(
+        SELECT to "Select an app", LAUNCH to "Open an app", RETURN to "Back to HOME", BACK to "Back / close",
+        BUTTON to "Button press", TICK to "Scroll tick", PICK to "Pick up an icon", DROP to "Drop an icon", NOPE to "Can't do that",
+    )
+    val ORDER = intArrayOf(SELECT, LAUNCH, RETURN, BACK, BUTTON, TICK, PICK, DROP, NOPE)
+
     private const val RATE = 44100
 
     /** One voice: pitch glides f0 -> f1, [bright] adds a marimba-ish 4th harmonic. */
@@ -184,6 +191,41 @@ object SfxPacks {
         if (useThemeSfx && theme is ImportedTheme) out.putAll(theme.sfxFiles())
         out.putAll(custom(ctx))
         return out
+    }
+
+    /** Uses one picked file for one sound, whatever it's called. */
+    fun setCustom(ctx: Context, id: Int, fileName: String, bytes: ByteArray): Boolean {
+        val dir = customDir(ctx)
+        val ext = fileName.substringAfterLast('.', "").lowercase().ifEmpty { "audio" }
+        val canon = Sfx.NAMES[id]?.get(0) ?: return false
+        val isCwav = ext == "bcwav" || ext == "cwav" || (bytes.size > 4 && String(bytes, 0, 4, Charsets.US_ASCII) == "CWAV")
+        val tmpOut: File
+        if (isCwav) {
+            val pcm = runCatching { ThemeFormat.decodeCwav(bytes) }.getOrNull() ?: return false
+            tmpOut = File(dir, "$canon.tmp.wav")
+            Sfx.writeWav(tmpOut, pcm.data, pcm.channels, pcm.rate)
+        } else {
+            tmpOut = File(dir, "$canon.tmp.$ext")
+            tmpOut.writeBytes(bytes)
+            // make sure Android can actually read it as audio
+            val ok = runCatching {
+                val ex = android.media.MediaExtractor()
+                try {
+                    ex.setDataSource(tmpOut.path)
+                    (0 until ex.trackCount).any { ex.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+                } finally { ex.release() }
+            }.getOrDefault(false)
+            if (!ok) { tmpOut.delete(); return false }
+        }
+        for (old in dir.listFiles() ?: emptyArray()) {
+            if (old != tmpOut && old.nameWithoutExtension.lowercase() in Sfx.NAMES[id]!!) old.delete()
+        }
+        val finalExt = if (isCwav) "wav" else ext
+        return tmpOut.renameTo(File(dir, "$canon.$finalExt"))
+    }
+
+    fun resetCustom(ctx: Context, id: Int) {
+        for (old in customDir(ctx).listFiles() ?: emptyArray()) if (old.nameWithoutExtension.lowercase() in Sfx.NAMES[id]!!) old.delete()
     }
 
     /** Copies audio files whose names match an event (select.wav, launch.ogg, ...). Returns how many matched. */
