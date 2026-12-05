@@ -8,38 +8,49 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import android.widget.Toast
 import androidx.core.content.IntentCompat
-import org.json.JSONObject
+import org.json.JSONArray
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Self-updater. Every GitHub Actions build publishes a release tagged "v<versionCode>"
- * with DualScreen.apk attached; this checks the latest one and installs it in place.
+ * Self-updater. DualScreen lives on the "dualscreen" branch of the Metro repo; every
+ * GitHub Actions build there publishes a release tagged "dualscreen-v<versionCode>" with
+ * DualScreen.apk attached. This finds the newest such release and installs it in place.
  */
 object Updater {
-    const val REPO = "savickostas-collab/DualScreen"
+    const val REPO = "savickostas-collab/Metro"
+    const val TAG_PREFIX = "dualscreen-v"
 
     data class Release(val versionCode: Int, val apkUrl: String, val notes: String)
 
     /** Network call — run off the main thread. Returns null if there's nothing to read. */
     fun fetchLatest(): Release? {
-        val conn = URL("https://api.github.com/repos/$REPO/releases/latest").openConnection() as HttpURLConnection
+        val conn = URL("https://api.github.com/repos/$REPO/releases?per_page=50").openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 10_000
             conn.readTimeout = 10_000
             conn.setRequestProperty("Accept", "application/vnd.github+json")
             if (conn.responseCode != 200) return null
-            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-            val code = json.optString("tag_name").removePrefix("v").toIntOrNull() ?: return null
-            val assets = json.optJSONArray("assets") ?: return null
-            for (i in 0 until assets.length()) {
-                val a = assets.getJSONObject(i)
-                if (a.optString("name").endsWith(".apk")) {
-                    return Release(code, a.getString("browser_download_url"), json.optString("body"))
+            val releases = JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
+            var best: Release? = null
+            for (r in 0 until releases.length()) {
+                val json = releases.getJSONObject(r)
+                if (json.optBoolean("draft")) continue
+                val tag = json.optString("tag_name")
+                if (!tag.startsWith(TAG_PREFIX)) continue          // skip Metro's own releases
+                val code = tag.removePrefix(TAG_PREFIX).toIntOrNull() ?: continue
+                if (best != null && code <= best.versionCode) continue
+                val assets = json.optJSONArray("assets") ?: continue
+                for (i in 0 until assets.length()) {
+                    val a = assets.getJSONObject(i)
+                    if (a.optString("name").endsWith(".apk")) {
+                        best = Release(code, a.getString("browser_download_url"), json.optString("body"))
+                        break
+                    }
                 }
             }
-            return null
+            return best
         } finally {
             conn.disconnect()
         }

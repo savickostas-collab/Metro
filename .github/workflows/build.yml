@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: [dualscreen]
   workflow_dispatch:
 
 permissions:
@@ -36,11 +36,13 @@ jobs:
           name: DualScreen-apk
           path: DualScreen.apk
 
-      # Each build becomes a release tagged v<versionCode>; the app's updater reads the latest one.
+      # Each build becomes a release tagged dualscreen-v<versionCode>; the app's updater reads the newest one.
+      # make_latest is off so Metro's own "latest release" isn't taken over.
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ env.VERSION_CODE }}
+          tag_name: dualscreen-v${{ env.VERSION_CODE }}
+          target_commitish: ${{ github.sha }}
           name: DualScreen build ${{ env.VERSION_CODE }}
           body: ${{ github.event.head_commit.message }}
           files: DualScreen.apk
-          make_latest: true
+          make_latest: false
