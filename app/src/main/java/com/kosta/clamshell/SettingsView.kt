@@ -227,8 +227,6 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
                 }
             }
             Page.HOME -> {
-                toggle("Top screen size", Glyphs.SHELL, "How tall the top screen is. Taller gives the app banner and clock more room; the icon grid gets a little shorter.",
-                    listOf("Normal", "Tall", "Taller"), prefs.topSize) { prefs.topSize = it; host.applyLook() }
                 items.add(Item(K_STEPPER, "Icon rows", "How many rows of icons the HOME Menu shows. You can also pinch the grid.", Glyphs.GRID,
                     value = prefs.rows, min = HomeView.MIN_ROWS, max = HomeView.MAX_ROWS) { d ->
                     val n = (prefs.rows + d).coerceIn(HomeView.MIN_ROWS, HomeView.MAX_ROWS)

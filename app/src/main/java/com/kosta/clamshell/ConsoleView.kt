@@ -160,28 +160,23 @@ abstract class ConsoleView(context: Context) : View(context) {
     protected fun layoutAll() {
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val pad = dp(10f)
-        val top0 = insetTop + dp(8f)
-        val sm = dp(7f)
-        val ratio = TOP_RATIOS[topSize.coerceIn(0, TOP_RATIOS.size - 1)]
-        val topH = min((w - 2 * pad - 2 * sm) * ratio, h * TOP_CAPS[topSize.coerceIn(0, TOP_CAPS.size - 1)])
-        topGlass.set(pad, top0, w - pad, top0 + topH + 2 * sm)
-        topScreen.set(topGlass.left + sm, topGlass.top + sm, topGlass.right - sm, topGlass.bottom - sm)
-        hinge.set(pad + dp(2f), topGlass.bottom + dp(7f), w - pad - dp(2f), topGlass.bottom + dp(27f))
-
-        val rowH = dp(44f)
-        val bottomLimit = h - insetBottom - dp(4f)
+        // Two equal screens, edge to edge; the shell is just the hinge and the button row.
+        val hingeH = dp(20f)
+        val rowH = dp(46f)
+        val bottomLimit = h - insetBottom
         btnRow.set(0f, bottomLimit - rowH, w, bottomLimit)
-        val bpad = dp(16f)
-        botGlass.set(bpad, hinge.bottom + dp(9f), w - bpad, btnRow.top - dp(2f))
-        val bm = dp(5f)
-        botScreen.set(botGlass.left + bm, botGlass.top + bm, botGlass.right - bm, botGlass.bottom - bm)
+        val half = (btnRow.top - hingeH) / 2f
+        topGlass.set(0f, 0f, w, half)
+        topScreen.set(topGlass)
+        hinge.set(0f, topScreen.bottom, w, topScreen.bottom + hingeH)
+        botGlass.set(0f, hinge.bottom, w, hinge.bottom + half)
+        botScreen.set(botGlass)
 
-        status.set(topScreen.left, topScreen.top, topScreen.right, topScreen.top + dp(22f))
+        status.set(topScreen.left, topScreen.top, topScreen.right, topScreen.top + max(dp(24f), insetTop + dp(4f)))
         stage.set(topScreen.left, status.bottom, topScreen.right, topScreen.bottom)
 
         val sw = dp(52f); val sh = dp(17f); val hw = dp(74f); val hh = dp(25f)
-        val gap2 = dp(26f); val by = btnRow.top + dp(17f)
+        val gap2 = dp(26f); val by = btnRow.top + dp(18f)
         btnHome.set(w / 2 - hw / 2, by - hh / 2, w / 2 + hw / 2, by + hh / 2)
         btnSelect.set(btnHome.left - gap2 - sw, by - sh / 2, btnHome.left - gap2, by + sh / 2)
         btnStart.set(btnHome.right + gap2, by - sh / 2, btnHome.right + gap2 + sw, by + sh / 2)
@@ -223,44 +218,12 @@ abstract class ConsoleView(context: Context) : View(context) {
             c.drawCircle(rnd.nextFloat() * w, split + rnd.nextFloat() * (h - split), dp(0.6f), q)
         }
 
-        // speaker grilles above the top screen, if there is room
-        val room = topGlass.top
-        if (room > dp(14f)) {
-            val cy = room / 2f + dp(1f)
-            for (side in 0..1) {
-                val cx = if (side == 0) w * 0.13f else w * 0.87f
-                for (rr in -1..1) for (cc in -2..2) {
-                    val x = cx + cc * dp(5f); val y = cy + rr * dp(4.6f)
-                    q.color = Style.alpha(shell.hi, 0.6f); c.drawCircle(x, y + dp(0.7f), dp(1f), q)
-                    q.color = Style.alpha(shell.lo, 0.95f); c.drawCircle(x, y, dp(1f), q)
-                }
-            }
-        }
-
-        // top glass
-        val r = dp(14f)
-        q.color = Style.alpha(shell.lo, 0.75f)
-        tmp.set(topGlass); tmp.inset(-dp(1.5f), -dp(1.5f)); c.drawRoundRect(tmp, r + dp(1.5f), r + dp(1.5f), q)
-        q.color = 0xFF0B0D10.toInt(); c.drawRoundRect(topGlass, r, r, q)
-        q.color = Color.BLACK; q.shader = LinearGradient(topGlass.left, topGlass.top, topGlass.left + topGlass.width() * 0.6f, topGlass.bottom,
-            intArrayOf(0x2EFFFFFF, 0x00FFFFFF), null, Shader.TileMode.CLAMP)
-        c.drawRoundRect(topGlass, r, r, q); q.shader = null
-
-        // bottom screen well
-        val r2 = dp(9f)
-        q.color = Style.alpha(shell.hi, 0.55f)
-        tmp.set(botGlass); tmp.offset(0f, dp(1.2f)); tmp.inset(-dp(1f), -dp(1f)); c.drawRoundRect(tmp, r2, r2, q)
-        q.color = Style.alpha(shell.lo, 0.9f)
-        tmp.set(botGlass); tmp.inset(-dp(1f), -dp(1f)); c.drawRoundRect(tmp, r2, r2, q)
-        q.color = 0xFF111317.toInt(); c.drawRoundRect(botGlass, r2, r2, q)
-
-        // hinge
-        val hr = hinge.height() / 2
-        q.color = 0x38000000; tmp.set(hinge); tmp.offset(0f, dp(2.5f)); c.drawRoundRect(tmp, hr, hr, q)
+        // hinge: a straight bar across the whole width
+        q.color = 0x40000000; c.drawRect(hinge.left, hinge.bottom, hinge.right, hinge.bottom + dp(3f), q)
         q.color = Color.BLACK; q.shader = LinearGradient(0f, hinge.top, 0f, hinge.bottom,
             intArrayOf(shell.hi, shell.base, Style.mix(shell.base, shell.lo, 0.5f), shell.lo),
             floatArrayOf(0f, 0.35f, 0.72f, 1f), Shader.TileMode.CLAMP)
-        c.drawRoundRect(hinge, hr, hr, q)
+        c.drawRect(hinge, q)
         val segL = hinge.left + hinge.width() * 0.2f; val segR = hinge.right - hinge.width() * 0.2f
         q.color = Color.BLACK; q.shader = LinearGradient(0f, hinge.top, 0f, hinge.bottom,
             intArrayOf(Style.mix(shell.hi, shell.lo, 0.25f), Style.mix(shell.base, shell.lo, 0.3f), Style.mix(shell.base, shell.lo, 0.8f)),
@@ -271,6 +234,7 @@ abstract class ConsoleView(context: Context) : View(context) {
             q.color = Style.alpha(shell.lo, 0.9f); c.drawLine(x, hinge.top + dp(1f), x, hinge.bottom - dp(1f), q)
             q.color = Style.alpha(shell.hi, 0.5f); c.drawLine(x + dp(1f), hinge.top + dp(1f), x + dp(1f), hinge.bottom - dp(1f), q)
         }
+        q.color = Style.alpha(Color.BLACK, 0.35f); c.drawRect(0f, hinge.top, w.toFloat(), hinge.top + dp(1f), q)
         // tiny embossed name on the centre segment
         tp.reset(); tp.textAlign = Paint.Align.LEFT; tp.isAntiAlias = true; tp.typeface = fontBold; tp.textSize = dp(8.5f)
         tp.letterSpacing = 0.35f; tp.textAlign = Paint.Align.CENTER
@@ -439,7 +403,7 @@ abstract class ConsoleView(context: Context) : View(context) {
         val cy = status.centerY()
 
         // signal
-        val x0 = status.left + dp(10f)
+        val x0 = status.left + dp(20f)
         if (net == NET_WIFI) {
             p.style = Paint.Style.STROKE; p.strokeWidth = dp(1.8f); p.strokeCap = Paint.Cap.ROUND
             val ox = x0 + dp(8f); val oy = cy + dp(5.5f)
@@ -466,7 +430,7 @@ abstract class ConsoleView(context: Context) : View(context) {
 
         // battery
         val bw = dp(23f); val bh = dp(11.5f)
-        val bx = status.right - dp(10f) - bw - dp(2f)
+        val bx = status.right - dp(20f) - bw - dp(2f)
         tmp.set(bx, cy - bh / 2, bx + bw, cy + bh / 2)
         p.style = Paint.Style.STROKE; p.strokeWidth = dp(1.4f); p.color = ink
         c.drawRoundRect(tmp, dp(2.6f), dp(2.6f), p)

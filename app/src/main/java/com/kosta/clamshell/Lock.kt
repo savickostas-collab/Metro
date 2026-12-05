@@ -98,7 +98,16 @@ class LockActivity : Activity(), LockView.Host {
     private var preview = false
 
     private val unlocked = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { if (!preview) finishQuietly() }
+        override fun onReceive(c: Context, i: Intent) { if (!preview) openAndFinish() }
+    }
+
+    private var finishing = false
+
+    /** The two halves split apart, then we get out of the way. */
+    private fun openAndFinish() {
+        if (finishing) return
+        finishing = true
+        view.split { finishQuietly() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -126,6 +135,7 @@ class LockActivity : Activity(), LockView.Host {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         preview = intent.getBooleanExtra(EXTRA_PREVIEW, false)
+        finishing = false
         view.reset()
     }
 
@@ -140,7 +150,7 @@ class LockActivity : Activity(), LockView.Host {
         view.alarmText = nextAlarm()
         view.notifs = loadNotifs()
         view.updateAvailable = prefs.latestSeen > Updater.currentVersion(this)
-        view.appear()
+        if (!finishing) view.appear()
         view.setRunning(true)
     }
 
@@ -183,13 +193,13 @@ class LockActivity : Activity(), LockView.Host {
     override fun sfx(id: Int) = sounds.play(id)
 
     override fun unlock() {
-        if (preview) { finishQuietly(); return }
+        if (preview) { openAndFinish(); return }
         val km = getSystemService(KeyguardManager::class.java)
-        if (!km.isKeyguardLocked) { finishQuietly(); return }
+        if (!km.isKeyguardLocked) { openAndFinish(); return }
         km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
-            override fun onDismissSucceeded() { finishQuietly() }
-            override fun onDismissCancelled() { view.reset() }
-            override fun onDismissError() { view.reset() }
+            override fun onDismissSucceeded() { openAndFinish() }
+            override fun onDismissCancelled() { view.settle() }
+            override fun onDismissError() { view.settle() }
         })
     }
 
@@ -215,23 +225,127 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
 
     private var appearAt = 0L
     private var openAt = 0L
+    private var splitAt = 0L
+    private var lidSoundFor = 0L
+    private val lidCam = android.graphics.Camera()
+    private val lidM = android.graphics.Matrix()
+    private var node: android.graphics.RenderNode? = null
+    private var frameBmp: Bitmap? = null
     private val listR = RectF()
     private val touchR = RectF()
 
-    fun appear() { appearAt = SystemClock.uptimeMillis(); invalidate() }
-    fun reset() { openAt = 0L; appear() }
+    fun appear() { appearAt = SystemClock.uptimeMillis(); openAt = 0L; splitAt = 0L; invalidate() }
+    fun reset() { appear() }
+    /** Back to the open console without replaying the lid (e.g. unlock was cancelled). */
+    fun settle() { openAt = 0L; splitAt = 0L; invalidate() }
+
+    /** Halves fly apart, then [done]. */
+    fun split(done: () -> Unit) {
+        if (splitAt == 0L) splitAt = SystemClock.uptimeMillis()
+        invalidate()
+        postDelayed({ done() }, 420)
+    }
+
+    private fun lidAngle(now: Long): Float {
+        val t = ((now - appearAt - 90) / 620f)
+        if (t <= 0f) return 180f
+        if (t >= 1f) return 0f
+        return 180f * (1f - easeOutBack(t))
+    }
+
+    private fun splitT(now: Long): Float {
+        if (splitAt == 0L) return 0f
+        val t = ((now - splitAt) / 360f).coerceIn(0f, 1f)
+        return t * t
+    }
+
+    override fun draw(canvas: Canvas) {
+        val now = SystemClock.uptimeMillis()
+        val lid = lidAngle(now)
+        val sp = splitT(now)
+        if (lid == 0f && sp == 0f) { super.draw(canvas); return }
+        if (appearAt != lidSoundFor && lid < 178f) { lidSoundFor = appearAt; host.sfx(Sfx.RETURN) }
+        val w = width.toFloat(); val h = height.toFloat()
+        val hy = hinge.centerY()
+        // record the whole console once, then draw it as two halves
+        val drawFrame: (Canvas) -> Unit
+        if (canvas.isHardwareAccelerated) {
+            val n = node ?: android.graphics.RenderNode("lock").also { node = it }
+            n.setPosition(0, 0, width, height)
+            val rc = n.beginRecording(width, height)
+            super.draw(rc)
+            n.endRecording()
+            drawFrame = { c -> c.drawRenderNode(n) }
+        } else {
+            val b = frameBmp?.takeIf { it.width == width && it.height == height }
+                ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { frameBmp = it }
+            b.eraseColor(Color.TRANSPARENT)
+            super.draw(Canvas(b))
+            drawFrame = { c -> c.drawBitmap(b, 0f, 0f, null) }
+        }
+        canvas.drawColor(Color.BLACK)
+        // bottom half (slides down when splitting)
+        canvas.save()
+        canvas.clipRect(0f, hy, w, h)
+        canvas.translate(0f, sp * (h - hy + dp(20f)))
+        drawFrame(canvas)
+        canvas.restore()
+        // top half: swings up on its hinge when waking, flies up when splitting
+        canvas.save()
+        canvas.translate(0f, -sp * (hy + dp(20f)))
+        if (lid != 0f) {
+            lidCam.save()
+            lidCam.setLocation(0f, 0f, -h / 72f * 1.8f)
+            lidCam.rotateX(-lid)
+            lidCam.getMatrix(lidM)
+            lidCam.restore()
+            lidM.preTranslate(-w / 2f, -hy)
+            lidM.postTranslate(w / 2f, hy)
+            canvas.concat(lidM)
+        }
+        if (lid > 90f) drawLidBack(canvas, w, hy)
+        else { canvas.clipRect(0f, 0f, w, hy); drawFrame(canvas) }
+        canvas.restore()
+        if (lid != 0f || splitAt != 0L) postInvalidateOnAnimation()
+    }
+
+    /** Outside of the lid, seen while it's still closed. */
+    private fun drawLidBack(c: Canvas, w: Float, hy: Float) {
+        val r = RectF(0f, 0f, w, hy)
+        p.style = Paint.Style.FILL; p.color = Color.BLACK
+        p.shader = LinearGradient(0f, 0f, 0f, hy, intArrayOf(shell.lo, shell.base, shell.hi), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
+        c.drawRect(r, p); p.shader = null
+        p.color = Color.BLACK
+        p.shader = LinearGradient(0f, 0f, w, hy, intArrayOf(0x00FFFFFF, 0x30FFFFFF, 0x00FFFFFF), floatArrayOf(0.3f, 0.5f, 0.7f), Shader.TileMode.CLAMP)
+        c.drawRect(r, p); p.shader = null
+        // embossed badge (drawn upside down so it reads correctly once flipped)
+        c.save(); c.scale(1f, -1f, w / 2f, hy / 2f)
+        val cx = w / 2f; val cy = hy / 2f
+        p.style = Paint.Style.STROKE; p.strokeWidth = dp(3f)
+        p.color = Style.alpha(shell.hi, 0.7f); c.drawCircle(cx, cy + dp(1.5f), dp(46f), p)
+        p.color = Style.alpha(shell.lo, 0.8f); c.drawCircle(cx, cy, dp(46f), p)
+        p.style = Paint.Style.FILL
+        Glyphs.draw(c, Glyphs.SHELL, cx, cy, dp(54f), Style.alpha(shell.lo, 0.8f), shell.base)
+        tp.reset(); tp.textAlign = Paint.Align.CENTER; tp.isAntiAlias = true; tp.typeface = fontBold; tp.textSize = dp(13f); tp.letterSpacing = 0.4f
+        tp.color = Style.alpha(shell.lo, 0.75f); c.drawText("CLAMSHELL", cx, cy + dp(76f), tp)
+        tp.letterSpacing = 0f
+        c.restore()
+    }
+
+    // debug for screenshots
+    fun debugLid(ageMs: Long) { appearAt = SystemClock.uptimeMillis() - ageMs; lidSoundFor = appearAt }
+    fun debugSplit(ageMs: Long) { appearAt = -100000L; splitAt = SystemClock.uptimeMillis() - ageMs }
 
     override fun layoutContent() {
         listR.set(botScreen.left + dp(12f), botScreen.top + dp(12f), botScreen.right - dp(12f), botScreen.top + botScreen.height() * 0.56f)
         touchR.set(botScreen.left, listR.bottom, botScreen.right, botScreen.bottom)
     }
 
-    override fun isBusy(now: Long) = now - appearAt < 500 || openAt != 0L
+    override fun isBusy(now: Long) = now - appearAt < 900 || openAt != 0L || splitAt != 0L
     override fun isAmbient() = true
 
     override fun drawTopContent(c: Canvas, now: Long) {
-        val o = openT(now)
-        drawClock(c, 1f, 1f + 0.12f * o)
+        drawClock(c, 1f, 1f)
         val parts = ArrayList<String>()
         alarmText?.let { parts.add("Alarm $it") }
         parts.add("$battery%" + if (charging) " · charging" else "")
@@ -247,7 +361,6 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
         if (alarmText != null) Glyphs.draw(c, Glyphs.CLOCK, tmp.left + dp(16f), tmp.centerY(), dp(13f), pal.subtext, pal.plate)
     }
 
-    private fun openT(now: Long) = if (openAt == 0L) 0f else ((now - openAt) / 260f).coerceIn(0f, 1f)
 
     override fun drawBottomContent(c: Canvas, now: Long) {
         // notification summary plate
@@ -303,21 +416,6 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
         tp.clearShadowLayer()
     }
 
-    override fun drawOverlay(c: Canvas, now: Long) {
-        p.style = Paint.Style.FILL; p.shader = null
-        val o = openT(now)
-        if (o > 0f) {
-            p.color = Style.alpha(Color.WHITE, 0.94f * o)
-            c.drawRect(topScreen, p); c.drawRect(botScreen, p)
-        }
-        // screens "power on" when the lid opens
-        val a = 1f - ((now - appearAt) / 420f).coerceIn(0f, 1f)
-        if (a > 0f) {
-            p.color = Style.alpha(Color.BLACK, a)
-            c.drawRect(topScreen, p); c.drawRect(botScreen, p)
-        }
-    }
-
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val x = e.x; val y = e.y
@@ -327,11 +425,11 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
                 val b = pressedButton
                 pressedButton = -1
                 val go = (b == B_HOME || b == B_START) || (b < 0 && botScreen.contains(x, y))
-                if (go && openAt == 0L) {
+                if (go && openAt == 0L && splitAt == 0L) {
                     openAt = SystemClock.uptimeMillis()
                     host.sfx(Sfx.LAUNCH)
                     performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
-                    postDelayed({ host.unlock() }, 230)
+                    host.unlock()
                 } else if (b == B_SELECT) host.sfx(Sfx.NOPE)
                 invalidate()
             }
@@ -340,5 +438,5 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
         return true
     }
 
-    fun debugSettle() { appearAt = -100000L }
+    fun debugSettle() { appearAt = -100000L; lidSoundFor = appearAt }
 }

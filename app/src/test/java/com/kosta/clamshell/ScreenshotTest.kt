@@ -221,6 +221,18 @@ class ScreenshotTest {
         }
     }
 
+    @Test fun lockAnimation() {
+        val act = Robolectric.buildActivity(Activity::class.java).setup().get()
+        for ((n, setup) in listOf<Pair<String, (LockView) -> Unit>>(
+            "lid_000" to { v -> v.debugLid(0) }, "lid_250" to { v -> v.debugLid(250) },
+            "lid_400" to { v -> v.debugLid(400) }, "lid_560" to { v -> v.debugLid(560) },
+            "split_150" to { v -> v.debugSplit(150) }, "split_280" to { v -> v.debugSplit(280) })) {
+            val v = LockView(act, FakeLockHost())
+            v.applyTheme(Style.SHELLS[1], Themes.resolve(act, "aqua"), false, false)
+            render("12_$n", v) { v.alarmText = "07:00"; setup(v) }
+        }
+    }
+
     @Test fun topSizes() {
         for (sz in 0..2) shotTheme("11_top_size_$sz", 1, Themes.BUILTIN[1], 4) { it.setTopSize(sz); it.debugSelect("Discord") }
     }
