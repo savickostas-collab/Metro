@@ -217,6 +217,7 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
                 toggle("Background music", Glyphs.MUSIC, "Plays the theme's music on the HOME screen.", listOf("On", "Off"), onOff(prefs.music)) { prefs.music = it == 0 }
                 items.add(Item(K_SLIDER, "Music volume", "How loud the background music plays.", Glyphs.MUSIC, value = prefs.musicVolume) { prefs.musicVolume = it })
                 toggle("Sound effects", Glyphs.BELL, "Little sounds when you touch icons and buttons.", listOf("On", "Off"), onOff(prefs.sounds)) { prefs.sounds = it == 0; host.applyLook() }
+                items.add(Item(K_SLIDER, "Sound effects volume", "How loud the button sounds are. Let go to hear it.", Glyphs.BELL, value = prefs.sfxVolume) { prefs.sfxVolume = it })
                 toggle("Theme sound effects", Glyphs.PALETTE, "Imported 3DS themes that come with their own sound effects use them instead of the built-in ones.",
                     listOf("Use them", "Built-in"), if (prefs.themeSfx) 0 else 1) { prefs.themeSfx = it == 0; host.applyLook() }
             }

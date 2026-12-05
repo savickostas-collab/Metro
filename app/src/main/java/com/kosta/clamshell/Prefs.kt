@@ -28,6 +28,11 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("musicVolume", 55)
         set(v) = sp.edit().putInt("musicVolume", v.coerceIn(0, 100)).apply()
 
+    /** Sound-effect volume, 0..100 */
+    var sfxVolume: Int
+        get() = sp.getInt("sfxVolume", 100)
+        set(v) = sp.edit().putInt("sfxVolume", v.coerceIn(0, 100)).apply()
+
     var autoUpdateCheck: Boolean
         get() = sp.getBoolean("autoUpdate", true)
         set(v) = sp.edit().putBoolean("autoUpdate", v).apply()

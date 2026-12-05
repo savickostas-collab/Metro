@@ -117,6 +117,7 @@ object Sfx {
 }
 
 class SoundBank(private val ctx: Context) {
+    private val prefs = Prefs(ctx)
     private val pool: SoundPool = SoundPool.Builder()
         .setMaxStreams(3)
         .setAudioAttributes(
@@ -168,7 +169,11 @@ class SoundBank(private val ctx: Context) {
         if (lastStream[id] != 0) pool.stop(lastStream[id])
         // a launch/return cuts off whatever small click is still ringing
         if (id == Sfx.LAUNCH || id == Sfx.RETURN) for (k in intArrayOf(Sfx.SELECT, Sfx.TICK, Sfx.BUTTON)) if (lastStream[k] != 0) pool.stop(lastStream[k])
-        val v = when (id) { Sfx.TICK -> 0.3f; Sfx.LAUNCH, Sfx.RETURN -> 0.75f; else -> 0.65f }
+        // the slider is linear to the ear: square it so 50% really sounds about half as loud
+        val level = prefs.sfxVolume / 100f
+        val gain = level * level
+        if (gain <= 0f) return
+        val v = gain * when (id) { Sfx.TICK -> 0.3f; Sfx.LAUNCH, Sfx.RETURN -> 0.75f; else -> 0.65f }
         lastStream[id] = pool.play(sid, v, v, if (id == Sfx.TICK) 0 else 1, 0, 1f)
     }
 }
