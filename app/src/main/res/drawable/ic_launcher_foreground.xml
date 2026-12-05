@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- top screen -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M37,32h34a4,4 0,0 1,4 4v14a4,4 0,0 1,-4 4h-34a4,4 0,0 1,-4 -4v-14a4,4 0,0 1,4 -4z" />
+    <!-- hinge -->
+    <path android:fillColor="#B3FFFFFF"
+        android:pathData="M35,56.5h38a1.5,1.5 0,0 1,0 3h-38a1.5,1.5 0,0 1,0 -3z" />
+    <!-- bottom screen -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M41,62h26a4,4 0,0 1,4 4v10a4,4 0,0 1,-4 4h-26a4,4 0,0 1,-4 -4v-10a4,4 0,0 1,4 -4z" />
+</vector>

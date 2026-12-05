@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DualScreen</string>
+    <string name="idle_hint">Tap an app below to select it</string>
+    <string name="open_hint">Tap again to open</string>
+    <string name="settings">Settings</string>
+    <string name="zoom_in">Bigger icons</string>
+    <string name="zoom_out">Smaller icons</string>
+    <string name="theme">Theme</string>
+    <string name="set_default">Set as home app</string>
+    <string name="system_settings">Phone settings</string>
+    <string name="not_available">Not available on this phone</string>
+    <string name="cant_open">Couldn\'t open %1$s</string>
+    <string name="battery">%1$d%%</string>
+    <string name="battery_charging">⚡ %1$d%%</string>
+</resources>
