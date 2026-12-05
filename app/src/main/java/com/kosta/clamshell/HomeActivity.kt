@@ -158,6 +158,7 @@ class HomeActivity : Activity(), HomeView.Host {
             themeId = prefs.themeId
             if (theme.id != prefs.themeId) { prefs.themeId = theme.id; themeId = theme.id }
         }
+        view.setTopSize(prefs.topSize)
         view.applySettings(shell, theme, systemDark(), prefs.tilt, prefs.oneTap, prefs.rows)
         view.updateAvailable = prefs.latestSeen > Updater.currentVersion(this)
         bgm.setVolume(prefs.musicVolume / 100f * 0.8f)

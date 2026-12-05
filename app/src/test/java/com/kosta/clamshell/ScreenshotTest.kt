@@ -221,6 +221,10 @@ class ScreenshotTest {
         }
     }
 
+    @Test fun topSizes() {
+        for (sz in 0..2) shotTheme("11_top_size_$sz", 1, Themes.BUILTIN[1], 4) { it.setTopSize(sz); it.debugSelect("Discord") }
+    }
+
     @Test fun pearl() = shot("5_pearl_dragging_grid", 3, false, 3) {
         val (x, y) = it.debugSlotCenter(4)
         it.debugDrag(1, x + 30, y + 40)

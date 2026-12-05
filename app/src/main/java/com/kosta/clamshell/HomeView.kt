@@ -479,7 +479,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     private fun bannerSize(): Float {
         val plateH = dp(48f)
         val area = stage.height() - plateH - dp(18f)
-        return min(area * 0.78f, dp(128f))
+        return min(area * 0.78f, dp(156f))
     }
 
     private fun bannerFor(app: AppEntry): Bitmap? {

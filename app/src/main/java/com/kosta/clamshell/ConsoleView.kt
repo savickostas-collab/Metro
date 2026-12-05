@@ -40,6 +40,21 @@ abstract class ConsoleView(context: Context) : View(context) {
         const val B_SELECT = 100
         const val B_HOME = 101
         const val B_START = 102
+        /** Top screen height as a share of its width: Normal, Tall, Taller. */
+        val TOP_RATIOS = floatArrayOf(0.58f, 0.72f, 0.86f)
+        val TOP_CAPS = floatArrayOf(0.33f, 0.38f, 0.43f)
+    }
+
+    /** 0 = Normal, 1 = Tall, 2 = Taller. */
+    var topSize = 1
+        private set
+
+    fun setTopSize(s: Int) {
+        val v = s.coerceIn(0, TOP_RATIOS.size - 1)
+        if (v == topSize) return
+        topSize = v
+        if (width > 0) layoutAll()
+        invalidate()
     }
 
     protected val dens = resources.displayMetrics.density
@@ -148,7 +163,8 @@ abstract class ConsoleView(context: Context) : View(context) {
         val pad = dp(10f)
         val top0 = insetTop + dp(8f)
         val sm = dp(7f)
-        val topH = min((w - 2 * pad - 2 * sm) * 0.58f, h * 0.33f)
+        val ratio = TOP_RATIOS[topSize.coerceIn(0, TOP_RATIOS.size - 1)]
+        val topH = min((w - 2 * pad - 2 * sm) * ratio, h * TOP_CAPS[topSize.coerceIn(0, TOP_CAPS.size - 1)])
         topGlass.set(pad, top0, w - pad, top0 + topH + 2 * sm)
         topScreen.set(topGlass.left + sm, topGlass.top + sm, topGlass.right - sm, topGlass.bottom - sm)
         hinge.set(pad + dp(2f), topGlass.bottom + dp(7f), w - pad - dp(2f), topGlass.bottom + dp(27f))
@@ -488,7 +504,7 @@ abstract class ConsoleView(context: Context) : View(context) {
         c.save(); c.scale(scale, scale, cx, cy)
         tp.reset(); tp.textAlign = Paint.Align.LEFT; tp.isAntiAlias = true; tp.textAlign = Paint.Align.CENTER
         tp.typeface = fontBold
-        tp.textSize = min(stage.height() * 0.40f, dp(78f))
+        tp.textSize = min(stage.height() * 0.40f, dp(96f))
         val base = cy + tp.textSize * 0.22f
         val lightText = theme.topIsDark ?: pal.dark
         val clockInk = if (lightText) 0xFFF6F8FA.toInt() else pal.text

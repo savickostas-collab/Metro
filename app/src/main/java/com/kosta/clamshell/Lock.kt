@@ -158,6 +158,7 @@ class LockActivity : Activity(), LockView.Host {
 
     private fun applyLook() {
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        view.setTopSize(prefs.topSize)
         view.applyTheme(Style.SHELLS[prefs.shell], Themes.resolve(this, prefs.themeId), dark, false)
         sounds.enabled = prefs.sounds
         sounds.setOverrides(SfxPacks.resolve(this, Themes.resolve(this, prefs.themeId), prefs.themeSfx))

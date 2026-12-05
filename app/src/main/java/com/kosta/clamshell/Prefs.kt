@@ -49,6 +49,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("themeSfx", true)
         set(v) = sp.edit().putBoolean("themeSfx", v).apply()
 
+    /** 0 = Normal, 1 = Tall, 2 = Taller */
+    var topSize: Int
+        get() = sp.getInt("topSize", 1).coerceIn(0, 2)
+        set(v) = sp.edit().putInt("topSize", v).apply()
+
     var sounds: Boolean
         get() = sp.getBoolean("sounds", true)
         set(v) = sp.edit().putBoolean("sounds", v).apply()

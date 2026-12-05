@@ -74,6 +74,7 @@ class SettingsActivity : Activity(), SettingsView.Host {
     override fun applyLook() {
         val shell = Style.SHELLS[prefs.shell]
         val theme = Themes.resolve(this, prefs.themeId)
+        view.setTopSize(prefs.topSize)
         view.applyTheme(shell, theme, systemDark(), prefs.tilt)
         sounds.enabled = prefs.sounds
         sounds.setOverrides(SfxPacks.resolve(this, theme, prefs.themeSfx))
