@@ -132,7 +132,7 @@ class LockActivity : Activity(), LockView.Host {
         if (finishing) return
         finishing = true
         deck.pause()
-        view.split { finishQuietly() }
+        view.open { finishQuietly() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -239,7 +239,7 @@ class LockActivity : Activity(), LockView.Host {
 
     private fun finishQuietly() {
         finish()
-        @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+        @Suppress("DEPRECATION") overridePendingTransition(0, android.R.anim.fade_out)
     }
 }
 
@@ -259,55 +259,107 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
 
     private var appearAt = 0L
     private var openAt = 0L
-    private var splitAt = 0L
-    private val lidCam = android.graphics.Camera()
-    private val lidM = android.graphics.Matrix()
+    private var tapAt = 0L
+    private var waiting = false
+    private var onOpened: (() -> Unit)? = null
     private var node: android.graphics.RenderNode? = null
     private var frameBmp: Bitmap? = null
     private val listR = RectF()
     private val touchR = RectF()
+    private val mx = android.graphics.Matrix()
+    private val srcPts = FloatArray(8)
+    private val dstPts = FloatArray(8)
+    private val poly = android.graphics.Path()
+    private val shadowBlur = android.graphics.BlurMaskFilter(1f, android.graphics.BlurMaskFilter.Blur.NORMAL)
 
-    /** Lid shut and waiting (screen off). */
+    /** Screen off: back to closed on the table. */
     private var closed = true
-    fun closeLid() { closed = true; openAt = 0L; splitAt = 0L; invalidate() }
+    fun closeLid() { closed = true; openAt = 0L; tapAt = 0L; waiting = false; invalidate() }
     val isClosed get() = closed
-    fun appear() { closed = false; appearAt = SystemClock.uptimeMillis(); openAt = 0L; splitAt = 0L; invalidate() }
-    fun reset() { appear() }
-    /** Back to the open console without replaying the lid (e.g. unlock was cancelled). */
-    fun settle() { openAt = 0L; splitAt = 0L; invalidate() }
+    /** Screen on: the table scene fades in. */
+    fun appear() { closed = false; appearAt = SystemClock.uptimeMillis(); openAt = 0L; tapAt = 0L; waiting = false; invalidate() }
+    fun reset() = appear()
+    /** Unlock was cancelled: stays shut on the table. */
+    fun settle() { waiting = false; openAt = 0L; invalidate() }
 
-    /** Halves fly apart, then [done]. */
-    fun split(done: () -> Unit) {
-        if (splitAt == 0L) splitAt = SystemClock.uptimeMillis()
+    /** The lid opens, the camera zooms in until the screens fill the phone, then [done]. */
+    fun open(done: () -> Unit) {
+        closed = false
+        if (openAt == 0L) openAt = SystemClock.uptimeMillis()
+        onOpened = done
         invalidate()
-        postDelayed({ done() }, 500)
+        postDelayed({ fireOpened() }, OPEN_MS + 600)
+    }
+    fun split(done: () -> Unit) = open(done)
+    private fun fireOpened() { val d = onOpened ?: return; onOpened = null; d() }
+
+    // ---------------------------------------------------------------- the scene
+
+    private companion object {
+        const val TILT = 52f        // how far the table leans away from us
+        const val SCALE = 0.54f     // console size on the table
+        const val OPEN_TO = 108f    // lid angle once it's popped open (degrees from shut)
+        const val OPEN_MS = 1320L
     }
 
-    private fun lidAngle(now: Long): Float {
-        if (closed) return 180f
-        val t = ((now - appearAt - 60) / 680f)
-        if (t <= 0f) return 180f
-        if (t >= 1f) return 0f
-        // gentle spring: swings up, overshoots a few degrees, settles
-        val c1 = 0.9f; val c3 = c1 + 1f; val u = t - 1f
-        return 180f * (1f - (1f + c3 * u * u * u + c1 * u * u))
+    private var pTilt = TILT; private var pTheta = 0f; private var pScale = SCALE; private var pHingeY = 0f
+    private var zoomT = 0f
+
+    private fun ease(t: Float) = if (t < 0.5f) 4f * t * t * t else 1f - (-2f * t + 2f).let { it * it * it } / 2f
+
+    private fun pose(now: Long, h: Float, hy: Float) {
+        val restY = h * 0.6f
+        val a = if (appearAt <= 0L) 1f else ((now - appearAt) / 560f).coerceIn(0f, 1f)
+        var sc = SCALE * (1.07f - 0.07f * easeOutCubic(a))
+        var tilt = TILT; var theta = 0f; var hingeY = restY; var z = 0f
+        if (openAt != 0L) {
+            val t = (now - openAt).toFloat()
+            theta = OPEN_TO * easeOutBack((t / 640f).coerceIn(0f, 1f))
+            z = ease(((t - 470f) / (OPEN_MS - 470f)).coerceIn(0f, 1f))
+            tilt = TILT * (1f - z)
+            theta += (180f - theta) * z
+            sc += (1f - sc) * z
+            hingeY = restY + (hy - restY) * z
+        } else if (tapAt != 0L) {
+            // the lid peeks open a crack when you touch it
+            val k = ((now - tapAt) / 340f).coerceIn(0f, 1f)
+            theta = 10f * sin(PI.toFloat() * k)
+        }
+        pTilt = tilt; pTheta = theta; pScale = sc; pHingeY = hingeY; zoomT = z
     }
 
-    private fun splitT(now: Long): Float {
-        if (splitAt == 0L) return 0f
-        val t = ((now - splitAt) / 460f).coerceIn(0f, 1f)
-        // small pop apart, then accelerate away
-        return (t * t * (3f - 2f * t)) * 0.15f + t * t * t * 0.85f
+    /** Projects a point on one half: [d] along the half from the hinge, [n] off its surface. */
+    private fun proj(out: FloatArray, i: Int, x: Float, dirY: Float, dirZ: Float, nY: Float, nZ: Float, d: Float, n: Float, w: Float, h: Float) {
+        val focal = 1.7f * h
+        val X = (x - w / 2f) * pScale
+        val Y = (d * dirY + n * nY) * pScale + (pHingeY - h / 2f)
+        val Z = (d * dirZ + n * nZ) * pScale
+        val f = focal / (focal - Z).coerceAtLeast(1f)
+        out[i] = w / 2f + X * f; out[i + 1] = h / 2f + Y * f
+    }
+
+    private fun quadPath(q: FloatArray): android.graphics.Path {
+        poly.reset(); poly.moveTo(q[0], q[1]); poly.lineTo(q[2], q[3]); poly.lineTo(q[4], q[5]); poly.lineTo(q[6], q[7]); poly.close()
+        return poly
+    }
+
+    private fun area(q: FloatArray): Float {
+        var a = 0f
+        for (i in 0 until 4) { val j = (i + 1) % 4; a += q[i * 2] * q[j * 2 + 1] - q[j * 2] * q[i * 2 + 1] }
+        return a / 2f
     }
 
     override fun draw(canvas: Canvas) {
         val now = SystemClock.uptimeMillis()
-        val lid = lidAngle(now)
-        val sp = splitT(now)
-        if (lid == 0f && sp == 0f) { super.draw(canvas); return }
         val w = width.toFloat(); val h = height.toFloat()
         val hy = hinge.centerY()
-        // record the whole console once, then draw it as two halves
+        if (openAt != 0L && now - openAt >= OPEN_MS) {
+            super.draw(canvas)
+            post { fireOpened() }
+            return
+        }
+        pose(now, h, hy)
+        // record the whole console once per frame, then lay it out in 3D
         val drawFrame: (Canvas) -> Unit
         if (canvas.isHardwareAccelerated) {
             val n = node ?: android.graphics.RenderNode("lock").also { node = it }
@@ -323,61 +375,178 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
             super.draw(Canvas(b))
             drawFrame = { c -> c.drawBitmap(b, 0f, 0f, null) }
         }
-        // while splitting, the gap is see-through: the HOME screen shows behind
-        if (sp <= 0f) canvas.drawColor(Color.BLACK)
-        val tiltDeg = 22f * sp
-        val shrink = 1f - 0.07f * sp
-        // bottom half: tips forward and drops away
+
+        val tb = dp(16f); val tl = dp(11f)
+        val ab = Math.toRadians(pTilt.toDouble())
+        val bDy = kotlin.math.cos(ab).toFloat(); val bDz = kotlin.math.sin(ab).toFloat()
+        val bNy = -bDz; val bNz = bDy                      // base: up, out of the table
+        val al = Math.toRadians((pTilt + pTheta).toDouble())
+        val lDy = kotlin.math.cos(al).toFloat(); val lDz = kotlin.math.sin(al).toFloat()
+        val lNy = -lDz; val lNz = lDy                      // lid: out of its back
+        val hb = h - hy
+
+        drawTable(canvas, w, h, bDy, bDz, bNy, bNz, tb)
+
+        // soft shadow under the console
+        val pad = dp(26f)
+        proj(dstPts, 0, -pad, bDy, bDz, bNy, bNz, -dp(10f), -tb, w, h)
+        proj(dstPts, 2, w + pad, bDy, bDz, bNy, bNz, -dp(10f), -tb, w, h)
+        proj(dstPts, 4, w + pad, bDy, bDz, bNy, bNz, hb + pad, -tb, w, h)
+        proj(dstPts, 6, -pad, bDy, bDz, bNy, bNz, hb + pad, -tb, w, h)
+        p.reset(); p.isAntiAlias = true; p.color = Style.alpha(Color.BLACK, 0.5f * (1f - zoomT))
+        p.maskFilter = android.graphics.BlurMaskFilter(dp(22f) * pScale + 1f, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        canvas.drawPath(quadPath(dstPts), p); p.maskFilter = null
+
+        // base: thickness first, then its face
+        proj(dstPts, 0, 0f, bDy, bDz, bNy, bNz, hb, 0f, w, h)
+        proj(dstPts, 2, w, bDy, bDz, bNy, bNz, hb, 0f, w, h)
+        proj(dstPts, 4, w, bDy, bDz, bNy, bNz, hb, -tb, w, h)
+        proj(dstPts, 6, 0f, bDy, bDz, bNy, bNz, hb, -tb, w, h)
+        p.reset(); p.isAntiAlias = true; p.color = Color.BLACK
+        p.shader = LinearGradient(0f, minOf(dstPts[1], dstPts[7]), 0f, maxOf(dstPts[5], dstPts[7]) + 1f, shell.base, shell.lo, Shader.TileMode.CLAMP)
+        canvas.drawPath(quadPath(dstPts), p); p.shader = null
+        srcPts[0] = 0f; srcPts[1] = hy; srcPts[2] = w; srcPts[3] = hy; srcPts[4] = w; srcPts[5] = h; srcPts[6] = 0f; srcPts[7] = h
+        proj(dstPts, 0, 0f, bDy, bDz, bNy, bNz, 0f, 0f, w, h)
+        proj(dstPts, 2, w, bDy, bDz, bNy, bNz, 0f, 0f, w, h)
+        proj(dstPts, 4, w, bDy, bDz, bNy, bNz, hb, 0f, w, h)
+        proj(dstPts, 6, 0f, bDy, bDz, bNy, bNz, hb, 0f, w, h)
         canvas.save()
-        canvas.translate(0f, sp * (h - hy + dp(40f)))
-        if (sp > 0f) {
-            canvas.scale(shrink, shrink, w / 2f, hy)
-            lidCam.save(); lidCam.setLocation(0f, 0f, -h / 72f * 1.8f); lidCam.rotateX(-tiltDeg); lidCam.getMatrix(lidM); lidCam.restore()
-            lidM.preTranslate(-w / 2f, -hy); lidM.postTranslate(w / 2f, hy)
-            canvas.concat(lidM)
-        }
+        mx.setPolyToPoly(srcPts, 0, dstPts, 0, 4); canvas.concat(mx)
         canvas.clipRect(0f, hy, w, h)
         drawFrame(canvas)
-        if (sp > 0f) { p.style = Paint.Style.FILL; p.shader = null; p.color = Style.alpha(Color.BLACK, 0.4f * sp); canvas.drawRect(0f, hy, w, h, p) }
-        // the lid's shadow falls across the bottom screen while it's low
-        if (lid > 0f) {
-            val shade = (lid / 180f).coerceIn(0f, 1f)
-            p.style = Paint.Style.FILL; p.color = Color.BLACK
-            p.shader = LinearGradient(0f, hy, 0f, hy + (h - hy) * (0.3f + 0.7f * shade), Style.alpha(Color.BLACK, 0.55f * shade), 0x00000000, Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, hy, w, h, p); p.shader = null
-        }
+        val shade = (1f - bDz.let { 1f - it }) * 0.0f + (1f - bDy) * 0.35f
+        if (shade > 0.01f) { p.reset(); p.color = Style.alpha(Color.BLACK, shade); canvas.drawRect(0f, hy, w, h, p) }
+        // the closed lid's shadow on the base as it lifts
+        if (pTheta < 60f && openAt != 0L) { p.reset(); p.color = Style.alpha(Color.BLACK, 0.35f * (1f - pTheta / 60f)); canvas.drawRect(0f, hy, w, h, p) }
         canvas.restore()
-        // top half: swings up on its hinge when waking, flies up when splitting
+
+        // lid: its far edge (thickness), then whichever face we can see
+        proj(dstPts, 0, 0f, lDy, lDz, lNy, lNz, hy, 0f, w, h)
+        proj(dstPts, 2, w, lDy, lDz, lNy, lNz, hy, 0f, w, h)
+        proj(dstPts, 4, w, lDy, lDz, lNy, lNz, hy, tl, w, h)
+        proj(dstPts, 6, 0f, lDy, lDz, lNy, lNz, hy, tl, w, h)
+        p.reset(); p.isAntiAlias = true; p.color = Style.mix(shell.base, shell.lo, 0.5f)
+        canvas.drawPath(quadPath(dstPts), p)
+        srcPts[0] = 0f; srcPts[1] = 0f; srcPts[2] = w; srcPts[3] = 0f; srcPts[4] = w; srcPts[5] = hy; srcPts[6] = 0f; srcPts[7] = hy
+        proj(dstPts, 0, 0f, lDy, lDz, lNy, lNz, hy, 0f, w, h)
+        proj(dstPts, 2, w, lDy, lDz, lNy, lNz, hy, 0f, w, h)
+        proj(dstPts, 4, w, lDy, lDz, lNy, lNz, 0f, 0f, w, h)
+        proj(dstPts, 6, 0f, lDy, lDz, lNy, lNz, 0f, 0f, w, h)
+        val frontShowing = area(dstPts) > 0f
+        if (!frontShowing) {
+            proj(dstPts, 0, 0f, lDy, lDz, lNy, lNz, hy, tl, w, h)
+            proj(dstPts, 2, w, lDy, lDz, lNy, lNz, hy, tl, w, h)
+            proj(dstPts, 4, w, lDy, lDz, lNy, lNz, 0f, tl, w, h)
+            proj(dstPts, 6, 0f, lDy, lDz, lNy, lNz, 0f, tl, w, h)
+        }
         canvas.save()
-        canvas.translate(0f, -sp * (hy + dp(40f)))
-        if (sp > 0f) canvas.scale(shrink, shrink, w / 2f, hy)
-        // past fully open: the lid keeps swinging back as it rises
-        val lidEff = lid - tiltDeg
-        if (lidEff != 0f) {
-            lidCam.save()
-            lidCam.setLocation(0f, 0f, -h / 72f * 1.8f)
-            lidCam.rotateX(-lidEff)
-            lidCam.getMatrix(lidM)
-            lidCam.restore()
-            lidM.preTranslate(-w / 2f, -hy)
-            lidM.postTranslate(w / 2f, hy)
-            canvas.concat(lidM)
-        }
-        if (lid > 90f) drawLidBack(canvas, w, hy)
-        else {
-            canvas.clipRect(0f, 0f, w, hy); drawFrame(canvas)
-            // the screen catches less light while it's still tilted
-            val dim = (lid / 90f).coerceIn(0f, 1f) * 0.45f
-            if (dim > 0.01f) { p.style = Paint.Style.FILL; p.shader = null; p.color = Style.alpha(Color.BLACK, dim); canvas.drawRect(0f, 0f, w, hy, p) }
-            if (sp > 0f) { p.style = Paint.Style.FILL; p.shader = null; p.color = Style.alpha(Color.BLACK, 0.4f * sp); canvas.drawRect(0f, 0f, w, hy, p) }
-        }
+        mx.setPolyToPoly(srcPts, 0, dstPts, 0, 4); canvas.concat(mx)
+        canvas.clipRect(0f, 0f, w, hy)
+        if (frontShowing) {
+            drawFrame(canvas)
+            val facing = (-lDy).coerceIn(0f, 1f)   // 1 when the lid looks straight at us
+            val dim = (1f - facing) * 0.5f
+            if (dim > 0.01f) { p.reset(); p.color = Style.alpha(Color.BLACK, dim); canvas.drawRect(0f, 0f, w, hy, p) }
+        } else drawLidBack(canvas, w, hy)
         canvas.restore()
-        if ((lid != 0f && !closed) || splitAt != 0L) postInvalidateOnAnimation()
+
+        drawOverlay(canvas, now, w, h)
+        if (appearAt > 0L && now - appearAt < 320) {
+            p.reset(); p.color = Style.alpha(Color.BLACK, 1f - (now - appearAt) / 320f); canvas.drawRect(0f, 0f, w, h, p)
+        }
+        postInvalidateOnAnimation()
+    }
+
+    // wooden table, in the same perspective as the console
+    private val woodTones = intArrayOf(0xFF8C5B34.toInt(), 0xFF96633A.toInt(), 0xFF845532.toInt(), 0xFF9C6A40.toInt(), 0xFF8A5934.toInt())
+
+    private fun drawTable(c: Canvas, w: Float, h: Float, dY: Float, dZ: Float, nY: Float, nZ: Float, tb: Float) {
+        c.drawColor(0xFF3A2414.toInt())
+        val focal = 1.7f * h
+        val far = -7f * h
+        val near = if (dZ > 0.02f) minOf(4f * h, 0.8f * focal / (dZ * pScale)) else 4f * h
+        val plank = w * 0.34f
+        for (k in -9..9) {
+            val x0 = w / 2f + (k - 0.5f) * plank; val x1 = x0 + plank
+            proj(dstPts, 0, x0, dY, dZ, nY, nZ, far, -tb, w, h)
+            proj(dstPts, 2, x1, dY, dZ, nY, nZ, far, -tb, w, h)
+            proj(dstPts, 4, x1, dY, dZ, nY, nZ, near, -tb, w, h)
+            proj(dstPts, 6, x0, dY, dZ, nY, nZ, near, -tb, w, h)
+            p.reset(); p.isAntiAlias = true; p.color = woodTones[((k % 5) + 5) % 5]
+            c.drawPath(quadPath(dstPts), p)
+            // grain
+            p.style = Paint.Style.STROKE; p.strokeWidth = maxOf(1f, dp(1.1f) * pScale)
+            for (g in 0 until 6) {
+                val gx = x0 + plank * Art.h(k + 20, g)
+                proj(dstPts, 0, gx, dY, dZ, nY, nZ, far, -tb, w, h)
+                proj(dstPts, 2, gx + plank * 0.03f * (Art.h(g, k + 7) - 0.5f), dY, dZ, nY, nZ, near, -tb, w, h)
+                p.color = if (g % 2 == 0) 0x1F000000 else 0x14FFFFFF
+                c.drawLine(dstPts[0], dstPts[1], dstPts[2], dstPts[3], p)
+            }
+            // seam
+            p.color = 0x59000000; p.strokeWidth = maxOf(1f, dp(2f) * pScale)
+            proj(dstPts, 0, x0, dY, dZ, nY, nZ, far, -tb, w, h)
+            proj(dstPts, 2, x0, dY, dZ, nY, nZ, near, -tb, w, h)
+            c.drawLine(dstPts[0], dstPts[1], dstPts[2], dstPts[3], p)
+            p.style = Paint.Style.FILL
+        }
+        // lamp light around the console, darker towards the edges
+        p.reset(); p.isAntiAlias = true; p.color = Color.BLACK
+        val cx = w / 2f; val cy = pHingeY
+        p.shader = RadialGradient(cx, cy, maxOf(w, h) * 0.75f, intArrayOf(0x33FFE3B0, 0x00000000, 0x99000000.toInt()), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, p); p.shader = null
+    }
+
+    /** Clock, notifications and the hint, floating over the table. */
+    private fun drawOverlay(c: Canvas, now: Long, w: Float, h: Float) {
+        val a = (1f - zoomT * 3f).coerceIn(0f, 1f) * if (openAt != 0L) (1f - ((now - openAt) / 300f).coerceIn(0f, 1f)) else 1f
+        if (a <= 0f) return
+        tp.reset(); tp.isAntiAlias = true; tp.textAlign = Paint.Align.CENTER
+        tp.setShadowLayer(dp(6f), 0f, dp(2f), Style.alpha(Color.BLACK, 0.55f * a))
+        tp.typeface = fontBold; tp.textSize = dp(76f); tp.color = Style.alpha(Color.WHITE, a)
+        val top = maxOf(insetTop.toFloat(), dp(24f)) + dp(84f)
+        c.drawText(timeText, w / 2f, top, tp)
+        tp.typeface = fontReg; tp.textSize = dp(18f); tp.color = Style.alpha(0xFFF3E6D6.toInt(), a)
+        c.drawText(dateLong, w / 2f, top + dp(34f), tp)
+        val bits = ArrayList<String>()
+        alarmText?.let { bits.add("Alarm $it") }
+        bits.add("$battery%" + if (charging) " charging" else "")
+        tp.textSize = dp(14f); tp.color = Style.alpha(0xFFE0CDB8.toInt(), a)
+        c.drawText(bits.joinToString("  ·  "), w / 2f, top + dp(60f), tp)
+        tp.clearShadowLayer()
+
+        // notification chips
+        val rows = notifs.take(4)
+        if (rows.isNotEmpty()) {
+            val ch = dp(34f); val gap = dp(8f)
+            tp.reset(); tp.isAntiAlias = true; tp.typeface = fontBold; tp.textSize = dp(13f)
+            val widths = rows.map { ch + tp.measureText(it.count.toString()) + dp(16f) }
+            var x = w / 2f - (widths.sum() + gap * (rows.size - 1)) / 2f
+            val y = top + dp(82f)
+            rows.forEachIndexed { i, r ->
+                tmp.set(x, y, x + widths[i], y + ch)
+                p.reset(); p.isAntiAlias = true; p.color = Style.alpha(Color.BLACK, 0.35f * a)
+                c.drawRoundRect(tmp, ch / 2, ch / 2, p)
+                r.icon?.let { bmpPaint.alpha = (255 * a).toInt(); c.drawBitmap(it, null, RectF(x + dp(5f), y + dp(5f), x + ch - dp(5f), y + ch - dp(5f)), bmpPaint); bmpPaint.alpha = 255 }
+                tp.color = Style.alpha(Color.WHITE, a); tp.textAlign = Paint.Align.LEFT
+                c.drawText(r.count.toString(), x + ch + dp(2f), y + ch / 2 + dp(4.6f), tp)
+                x += widths[i] + gap
+            }
+        }
+
+        // hint
+        val pulse = 0.5f + 0.5f * sin(now / 1000f * 2f * PI.toFloat() / 1.8f)
+        tp.reset(); tp.isAntiAlias = true; tp.textAlign = Paint.Align.CENTER; tp.typeface = fontBold; tp.textSize = dp(16f)
+        tp.setShadowLayer(dp(4f), 0f, dp(1f), Style.alpha(Color.BLACK, 0.6f * a))
+        tp.color = Style.alpha(Color.WHITE, a * (0.45f + 0.55f * pulse))
+        c.drawText(if (waiting) "Unlock to open" else "Touch to open", w / 2f, h - maxOf(insetBottom.toFloat(), dp(16f)) - dp(28f), tp)
+        tp.clearShadowLayer()
     }
 
     /** Outside of the lid, seen while it's still closed. */
     private fun drawLidBack(c: Canvas, w: Float, hy: Float) {
         val r = RectF(0f, 0f, w, hy)
+        p.reset(); p.isAntiAlias = true
         p.style = Paint.Style.FILL; p.color = Color.BLACK
         p.shader = LinearGradient(0f, 0f, 0f, hy, intArrayOf(shell.lo, shell.base, shell.hi), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
         c.drawRect(r, p); p.shader = null
@@ -396,22 +565,29 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
         tp.color = Style.alpha(shell.lo, 0.75f); c.drawText("CLAMSHELL", cx, cy + dp(76f), tp)
         tp.letterSpacing = 0f
         c.restore()
+        // notification light near the hinge
+        if (notifs.isNotEmpty()) {
+            val glow = 0.55f + 0.45f * sin(SystemClock.uptimeMillis() / 1000f * 2f * PI.toFloat() / 2.2f)
+            p.color = Color.BLACK; p.shader = RadialGradient(w - dp(40f), hy - dp(26f), dp(18f), Style.alpha(0xFF4FC3FF.toInt(), glow), 0x004FC3FF, Shader.TileMode.CLAMP)
+            c.drawCircle(w - dp(40f), hy - dp(26f), dp(18f), p); p.shader = null
+            p.color = Style.alpha(0xFFDDF4FF.toInt(), glow); c.drawCircle(w - dp(40f), hy - dp(26f), dp(4f), p)
+        }
     }
 
     // debug for screenshots
-    fun debugLid(ageMs: Long) { closed = false; appearAt = SystemClock.uptimeMillis() - ageMs }
-    fun debugSplit(ageMs: Long) { closed = false; appearAt = -100000L; splitAt = SystemClock.uptimeMillis() - ageMs }
+    fun debugLid(ageMs: Long) { closed = false; appearAt = -100000L; openAt = SystemClock.uptimeMillis() - ageMs }
+    fun debugSplit(ageMs: Long) = debugLid(ageMs)
 
     override fun layoutContent() {
         listR.set(botScreen.left + dp(12f), botScreen.top + dp(12f), botScreen.right - dp(12f), botScreen.top + botScreen.height() * 0.56f)
         touchR.set(botScreen.left, listR.bottom, botScreen.right, botScreen.bottom)
     }
 
-    override fun isBusy(now: Long) = now - appearAt < 900 || openAt != 0L || splitAt != 0L
+    override fun isBusy(now: Long) = true
     override fun isAmbient() = true
 
     override fun drawTopContent(c: Canvas, now: Long) {
-        drawClock(c, 1f, 1f)
+        return
         val parts = ArrayList<String>()
         alarmText?.let { parts.add("Alarm $it") }
         parts.add("$battery%" + if (charging) " · charging" else "")
@@ -429,6 +605,7 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
 
 
     override fun drawBottomContent(c: Canvas, now: Long) {
+        if (true) return
         // notification summary plate
         p.style = Paint.Style.FILL; p.shader = null
         p.color = Style.alpha(pal.plate, 0.92f)
@@ -484,25 +661,16 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        val x = e.x; val y = e.y
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { pressedButton = shellButtonAt(x, y); invalidate() }
-            MotionEvent.ACTION_UP -> {
-                val b = pressedButton
-                pressedButton = -1
-                val go = (b == B_HOME || b == B_START) || (b < 0 && botScreen.contains(x, y))
-                if (go && openAt == 0L && splitAt == 0L) {
-                    openAt = SystemClock.uptimeMillis()
-                    host.sfx(Sfx.LAUNCH)
-                    performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
-                    host.unlock()
-                } else if (b == B_SELECT) host.sfx(Sfx.NOPE)
-                invalidate()
-            }
-            MotionEvent.ACTION_CANCEL -> { pressedButton = -1; invalidate() }
+        if (e.actionMasked == MotionEvent.ACTION_UP && openAt == 0L && !waiting) {
+            closed = false
+            waiting = true
+            tapAt = SystemClock.uptimeMillis()
+            performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+            host.unlock()
+            invalidate()
         }
         return true
     }
 
-    fun debugSettle() { closed = false; appearAt = -100000L }
+    fun debugSettle() { closed = false; appearAt = -100000L; openAt = 0L }
 }

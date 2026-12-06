@@ -256,9 +256,10 @@ class ScreenshotTest {
     @Test fun lockAnimation() {
         val act = Robolectric.buildActivity(Activity::class.java).setup().get()
         for ((n, setup) in listOf<Pair<String, (LockView) -> Unit>>(
-            "lid_000" to { v -> v.debugLid(0) }, "lid_250" to { v -> v.debugLid(250) },
-            "lid_400" to { v -> v.debugLid(400) }, "lid_560" to { v -> v.debugLid(560) },
-            "split_150" to { v -> v.debugSplit(150) }, "split_280" to { v -> v.debugSplit(280) })) {
+            "a_table" to { v -> v.debugSettle(); v.notifs = listOf(LockView.NotifRow("Discord", 3, null), LockView.NotifRow("Viber", 1, null)) },
+            "b_open_250" to { v -> v.debugLid(250) }, "c_open_520" to { v -> v.debugLid(520) },
+            "d_open_760" to { v -> v.debugLid(760) }, "e_open_980" to { v -> v.debugLid(980) },
+            "f_open_1180" to { v -> v.debugLid(1180) })) {
             val v = LockView(act, FakeLockHost())
             v.applyTheme(Style.SHELLS[1], Themes.resolve(act, "aqua"), false, false)
             render("12_$n", v) { v.alarmText = "07:00"; setup(v) }
