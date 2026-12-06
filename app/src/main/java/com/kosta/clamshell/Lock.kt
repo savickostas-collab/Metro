@@ -132,6 +132,8 @@ class LockActivity : Activity(), LockView.Host {
         if (finishing) return
         finishing = true
         deck.pause()
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        runCatching { setTranslucent(true) }
         view.open { finishQuietly() }
     }
 
@@ -139,6 +141,9 @@ class LockActivity : Activity(), LockView.Host {
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true)
         setTurnScreenOn(false)
+        // solid while it's up, so the system lock screen can't peek through; see-through only once it opens
+        runCatching { setTranslucent(false) }
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
         window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
         window.setDecorFitsSystemWindows(false)
         prefs = Prefs(this)

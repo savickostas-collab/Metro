@@ -419,6 +419,96 @@ object SystemIcons {
     }
 }
 
+/**
+ * Sticker-style applet icons: a white glyph with a coloured outline, a thick white
+ * sticker border and a soft shadow, sitting straight on the strip. Original drawings.
+ */
+object Stickers {
+    enum class Kind(val color: Int) {
+        PHONE(0xFF34B95A.toInt()), MESSAGES(0xFF13B3A5.toInt()), CONTACTS(0xFFF58C1F.toInt()),
+        BROWSER(0xFF2F7FEA.toInt()), CAMERA(0xFFE2B007.toInt())
+    }
+
+    fun render(kind: Kind, px: Int): Bitmap {
+        val inner = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val c = Canvas(inner)
+        val box = px * 0.66f
+        c.translate((px - box) / 2f, (px - box) / 2f - px * 0.02f)
+        c.scale(box / 24f, box / 24f)
+        glyph(c, kind)
+
+        val out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val oc = Canvas(out)
+        val mask = inner.extractAlpha()
+        val r = px * 0.065f
+        val sp = Paint(Paint.ANTI_ALIAS_FLAG)
+        // shadow
+        sp.color = 0x55000000
+        sp.maskFilter = android.graphics.BlurMaskFilter(r * 0.9f, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        for (i in 0 until 16) {
+            val a = i * Math.PI / 8
+            oc.drawBitmap(mask, (cos(a) * r).toFloat(), (sin(a) * r).toFloat() + r * 0.75f, sp)
+        }
+        sp.maskFilter = null
+        // white sticker border
+        sp.color = Color.WHITE
+        for (i in 0 until 24) {
+            val a = i * Math.PI / 12
+            oc.drawBitmap(mask, (cos(a) * r).toFloat(), (sin(a) * r).toFloat(), sp)
+        }
+        oc.drawBitmap(inner, 0f, 0f, null)
+        mask.recycle(); inner.recycle()
+        return out
+    }
+
+    private fun glyph(c: Canvas, k: Kind) {
+        val col = k.color
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col; style = Paint.Style.STROKE; strokeWidth = 2.3f; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
+        val solid = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col }
+        fun both(path: Path) { c.drawPath(path, fill); c.drawPath(path, line) }
+        when (k) {
+            Kind.PHONE -> {
+                val h = SvgPath.parse("M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z")
+                val m = android.graphics.Matrix(); m.setScale(0.92f, 0.92f, 12f, 12f); h.transform(m)
+                both(h)
+            }
+            Kind.MESSAGES -> {
+                val b = Path(); b.addRoundRect(RectF(2.5f, 3.5f, 21.5f, 16.5f), 4f, 4f, Path.Direction.CW)
+                val t = Path(); t.moveTo(6.5f, 15f); t.lineTo(5.5f, 21f); t.lineTo(12f, 16f); t.close()
+                b.op(t, Path.Op.UNION)
+                both(b)
+                for (i in 0..2) c.drawCircle(7.6f + i * 4.4f, 10f, 1.45f, solid)
+            }
+            Kind.CONTACTS -> {
+                val card = Path(); card.addCircle(12f, 12f, 9.6f, Path.Direction.CW)
+                both(card)
+                c.save(); c.clipPath(Path().apply { addCircle(12f, 12f, 8.4f, Path.Direction.CW) })
+                c.drawCircle(12f, 9.4f, 3.3f, solid)
+                c.drawRoundRect(RectF(5.6f, 14f, 18.4f, 24f), 6f, 6f, solid)
+                c.restore()
+            }
+            Kind.BROWSER -> {
+                val g = Path(); g.addCircle(12f, 12f, 9.6f, Path.Direction.CW)
+                both(g)
+                line.strokeWidth = 1.8f
+                c.drawOval(RectF(7.6f, 2.6f, 16.4f, 21.4f), line)
+                c.drawLine(12f, 2.6f, 12f, 21.4f, line)
+                c.drawLine(2.6f, 12f, 21.4f, 12f, line)
+                c.drawLine(4.2f, 7.6f, 19.8f, 7.6f, line)
+                c.drawLine(4.2f, 16.4f, 19.8f, 16.4f, line)
+            }
+            Kind.CAMERA -> {
+                both(Path().apply { addRoundRect(RectF(8f, 3.6f, 16f, 8f), 1.4f, 1.4f, Path.Direction.CW) })
+                both(Path().apply { addRoundRect(RectF(2.5f, 6.8f, 21.5f, 19.8f), 3f, 3f, Path.Direction.CW) })
+                c.drawCircle(12f, 13.2f, 4f, line)
+                c.drawCircle(12f, 13.2f, 1.6f, solid)
+                c.drawCircle(18.2f, 9.7f, 0.95f, solid)
+            }
+        }
+    }
+}
+
 /** Icons the user picked from their own pictures. Stored only on the phone. */
 object CustomIcons {
     private fun dir(ctx: Context) = File(ctx.filesDir, "icons").apply { mkdirs() }

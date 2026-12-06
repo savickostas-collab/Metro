@@ -277,14 +277,14 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
 
 
     override fun layoutContent() {
-        strip.set(botScreen.left, botScreen.top, botScreen.right, botScreen.top + dp(48f))
+        strip.set(botScreen.left, botScreen.top, botScreen.right, botScreen.top + dp(58f))
         footer.set(botScreen.left, botScreen.bottom - dp(50f), botScreen.right, botScreen.bottom)
         grid.set(botScreen.left, strip.bottom, botScreen.right, footer.top)
 
-        val b = dp(38f); val cy = strip.centerY()
+        val b = dp(40f); val cy = strip.centerY() - dp(2f)
         appletRects[0].set(strip.left + dp(8f), cy - b / 2, strip.left + dp(8f) + b, cy + b / 2)
         appletRects[6].set(strip.right - dp(8f) - b, cy - b / 2, strip.right - dp(8f), cy + b / 2)
-        val midL = appletRects[0].right + dp(12f); val midR = appletRects[6].left - dp(12f)
+        val midL = appletRects[0].right + dp(24f); val midR = appletRects[6].left - dp(24f)
         val gap = ((midR - midL - 5 * b) / 4f).coerceIn(dp(2f), dp(14f))
         val total = 5 * b + 4 * gap
         val sx = (midL + midR) / 2f - total / 2f
@@ -304,7 +304,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
 
         layoutZones()
         layoutGrid()
-        buildAppletIcons(b.toInt())
+        buildAppletIcons((b + dp(12f)).toInt())
         bigSize = 0
     }
 
@@ -857,33 +857,30 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         p.pathEffect = null; p.style = Paint.Style.FILL
     }
 
-    // Colourful console-style applet icons for the strip above the grid
-    private val APPLET_ROLE = arrayOf(SystemIcons.Role.BRIGHTNESS, SystemIcons.Role.PHONE, SystemIcons.Role.MESSAGES,
-        SystemIcons.Role.CONTACTS, SystemIcons.Role.BROWSER, SystemIcons.Role.CAMERA, SystemIcons.Role.ALERTS)
-    private val appletBmps = arrayOfNulls<Bitmap>(7)
-    private var appletPx = 0
+    // Sticker icons in the middle of the strip; brightness and notifications sit on side panels
+    private val STICKER = arrayOf(Stickers.Kind.PHONE, Stickers.Kind.MESSAGES, Stickers.Kind.CONTACTS, Stickers.Kind.BROWSER, Stickers.Kind.CAMERA)
+    private val stickerBmps = arrayOfNulls<Bitmap>(5)
+    private var stickerPx = 0
+    private val panelL = RectF(); private val panelR = RectF()
+    private val panelPath = android.graphics.Path()
 
     private fun buildAppletIcons(px: Int) {
-        if (px <= 0 || px == appletPx) return
-        appletPx = px
-        for (i in 0 until 7) { appletBmps[i]?.recycle(); appletBmps[i] = IconRenderer.round(SystemIcons.render(APPLET_ROLE[i], px), px, recycle = true) }
+        if (px <= 0 || px == stickerPx) return
+        stickerPx = px
+        for (i in 0 until 5) { stickerBmps[i]?.recycle(); stickerBmps[i] = Stickers.render(STICKER[i], px) }
     }
 
-    private fun drawApplet(c: Canvas, i: Int, r: RectF, pressed: Boolean) {
-        val bmp = appletBmps[i] ?: return drawPanelButton(c, r, pressed, APPLET_GLYPH[i], true)
-        val rad = r.width() * IconRenderer.CORNER
-        c.save()
-        if (pressed) c.scale(0.9f, 0.9f, r.centerX(), r.centerY())
+    private fun drawPanel(c: Canvas, r: RectF, left: Boolean) {
+        val rad = r.height() * 0.62f
+        val radii = if (left) floatArrayOf(0f, 0f, 0f, 0f, rad, rad, 0f, 0f) else floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, rad, rad)
+        panelPath.reset(); panelPath.addRoundRect(r, radii, android.graphics.Path.Direction.CW)
         p.style = Paint.Style.FILL; p.shader = null
-        p.color = if (pal.dark) 0x55000000 else 0x2A203040
-        tmp.set(r); tmp.offset(0f, dp(1.6f)); c.drawRoundRect(tmp, rad, rad, p)
-        c.drawBitmap(bmp, null, r, bmpPaint)
-        p.style = Paint.Style.STROKE; p.strokeWidth = dp(1f)
-        p.color = if (pal.dark) 0x40FFFFFF else 0x26000000
-        tmp.set(r); tmp.inset(dp(0.5f), dp(0.5f)); c.drawRoundRect(tmp, rad, rad, p)
-        p.style = Paint.Style.FILL
-        if (pressed) { p.color = 0x33000000; c.drawRoundRect(r, rad, rad, p) }
-        c.restore()
+        p.color = if (pal.dark) 0x50000000 else 0x1F203040
+        c.save(); c.translate(0f, dp(2f)); c.drawPath(panelPath, p); c.restore()
+        p.color = Color.BLACK; p.shader = LinearGradient(0f, r.top, 0f, r.bottom, pal.btnTop, pal.btnBot, Shader.TileMode.CLAMP)
+        c.drawPath(panelPath, p); p.shader = null
+        p.style = Paint.Style.STROKE; p.strokeWidth = dp(1f); p.color = pal.btnEdge
+        c.drawPath(panelPath, p); p.style = Paint.Style.FILL
     }
 
     private fun drawStrip(c: Canvas) {
@@ -893,9 +890,35 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         p.color = pal.stripLine; c.drawRect(strip.left, strip.bottom - dp(1f), strip.right, strip.bottom, p)
         p.color = if (pal.dark) 0x30000000 else 0x14000000
         c.drawRect(strip.left, strip.bottom, strip.right, strip.bottom + dp(3f), p)
-        for (i in 0 until 7) drawApplet(c, i, appletRects[i], pressedButton == i)
-    }
 
+        // side panels with their plain glyphs
+        panelL.set(strip.left - dp(2f), strip.top, appletRects[0].right + dp(14f), strip.bottom - dp(5f))
+        panelR.set(appletRects[6].left - dp(14f), strip.top, strip.right + dp(2f), strip.bottom - dp(5f))
+        drawPanel(c, panelL, true); drawPanel(c, panelR, false)
+        val ink = Style.mix(pal.accent, pal.glyph, 0.35f)
+        for ((i, r) in listOf(0 to panelL, 6 to panelR)) {
+            val pressed = pressedButton == i
+            val cx = if (i == 0) appletRects[0].centerX() else appletRects[6].centerX()
+            Glyphs.draw(c, APPLET_GLYPH[i], cx, r.centerY() + if (pressed) dp(1f) else 0f, dp(26f), if (pressed) pal.accent else ink, pal.btnBot)
+            if (i == 6 && notifCount > 0) {
+                val bx = cx + dp(11f); val by = r.centerY() - dp(10f)
+                p.color = 0xFFFF4A3D.toInt(); c.drawCircle(bx, by, dp(8f), p)
+                tp.reset(); tp.isAntiAlias = true; tp.textAlign = Paint.Align.CENTER; tp.typeface = fontBold; tp.textSize = dp(10.5f); tp.color = Color.WHITE
+                c.drawText(if (notifCount > 9) "9+" else notifCount.toString(), bx, by + dp(3.7f), tp)
+            }
+        }
+        // stickers
+        for (i in 1..5) {
+            val bmp = stickerBmps[i - 1] ?: continue
+            val r = appletRects[i]
+            val grow = dp(6f)
+            tmp.set(r.left - grow, r.top - grow, r.right + grow, r.bottom + grow)
+            c.save()
+            if (pressedButton == i) c.scale(0.88f, 0.88f, tmp.centerX(), tmp.centerY())
+            c.drawBitmap(bmp, null, tmp, bmpPaint)
+            c.restore()
+        }
+    }
 
     private fun drawFooter(c: Canvas) {
         p.style = Paint.Style.FILL
