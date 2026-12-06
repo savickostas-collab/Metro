@@ -53,6 +53,8 @@ class HomeActivity : Activity(), HomeView.Host {
     private var theme: HomeTheme = Themes.BUILTIN[0]
     private var themeId: String? = null
     private var isUp = false
+    private var loadedIcons = -1
+    private var pickingIconFor: String? = null
 
     private lateinit var status: StatusSource
 
@@ -99,19 +101,23 @@ class HomeActivity : Activity(), HomeView.Host {
         super.onResume()
         isUp = true
         applyPrefs()
-        if (!prefs.layoutInitialized) reloadApps()
+        if (!prefs.layoutInitialized || prefs.iconsVersion != loadedIcons) reloadApps()
         hideStatusBar()
         status.push()
         startSensors()
         view.setRunning(true)
         view.onReturn()
         startMusic()
+        main.postDelayed(musicRetry, 800); main.postDelayed(musicRetry, 2000); main.postDelayed(musicRetry, 4000)
+        runCatching { getSystemService(AudioManager::class.java).registerAudioPlaybackCallback(playbackWatch, main) }
         maybeCheckForUpdate()
     }
 
     override fun onPause() {
         super.onPause()
         isUp = false
+        main.removeCallbacks(musicRetry)
+        runCatching { getSystemService(AudioManager::class.java).unregisterAudioPlaybackCallback(playbackWatch) }
         view.setRunning(false)
         stopSensors()
         bgm.pause()
@@ -183,6 +189,7 @@ class HomeActivity : Activity(), HomeView.Host {
 
     private fun reloadApps() {
         val px = iconPx()
+        loadedIcons = prefs.iconsVersion
         io.execute {
             val list = runCatching { repo.load(px) }.getOrDefault(emptyList())
             main.post {
@@ -213,6 +220,15 @@ class HomeActivity : Activity(), HomeView.Host {
             u == AudioAttributes.USAGE_MEDIA || u == AudioAttributes.USAGE_VOICE_COMMUNICATION
         } || am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION
     }.getOrDefault(false)
+
+    /** Apps often take a moment to let go of their audio after you leave them, so look again shortly. */
+    private val musicRetry = Runnable { if (isUp) startMusic() }
+    private val playbackWatch = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<android.media.AudioPlaybackConfiguration>) {
+            if (!isUp) return
+            main.removeCallbacks(musicRetry); main.postDelayed(musicRetry, 300)
+        }
+    }
 
     private fun startMusic() {
         val am = getSystemService(AudioManager::class.java)
@@ -347,4 +363,44 @@ class HomeActivity : Activity(), HomeView.Host {
     override fun sfx(id: Int) = sounds.play(id)
 
     override fun bannerIcon(app: AppEntry, px: Int): Bitmap? = repo.bannerIcon(app, px)
+
+    override fun hasCustomIcon(app: AppEntry) = CustomIcons.has(this, app.key)
+
+    override fun changeIcon(app: AppEntry) {
+        if (CustomIcons.has(this, app.key)) {
+            CustomIcons.reset(this, app.key)
+            prefs.iconsVersion = prefs.iconsVersion + 1
+            reloadApps()
+            Toast.makeText(this, "${app.label}: normal icon is back", Toast.LENGTH_SHORT).show()
+            return
+        }
+        pickingIconFor = app.key
+        val photoPicker = Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*")
+        val i = if (photoPicker.resolveActivity(packageManager) != null) photoPicker
+                else Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
+        try {
+            @Suppress("DEPRECATION") startActivityForResult(i, REQ_ICON)
+        } catch (t: Throwable) {
+            pickingIconFor = null
+            Toast.makeText(this, "No picture picker found", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_ICON) return
+        val key = pickingIconFor; pickingIconFor = null
+        val uri = data?.data
+        if (resultCode != RESULT_OK || key == null || uri == null) return
+        io.execute {
+            val ok = CustomIcons.set(this, key, uri)
+            main.post {
+                if (ok) { prefs.iconsVersion = prefs.iconsVersion + 1; reloadApps() }
+                else Toast.makeText(this, "Couldn't use that picture", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private companion object { const val REQ_ICON = 51 }
 }

@@ -12,6 +12,13 @@
         <item name="android:enforceNavigationBarContrast">false</item>
     </style>
 
+    <!-- see-through, so the HOME screen shows between the halves as they split -->
+    <style name="Lock" parent="Home">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
     <style name="Settings" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

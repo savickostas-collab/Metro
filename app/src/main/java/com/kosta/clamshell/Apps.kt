@@ -55,13 +55,23 @@ object IconRenderer {
             p.color = Color.WHITE; c.drawCircle(cx, cx, r * 1.2f, p)
             p.color = 0xFFF57C00.toInt(); c.drawCircle(cx, cx, r, p)
         }
+        return round(art, size, recycle = true)
+    }
+
+    /** Corner radius of icon art, shared with the grid's gloss. */
+    const val CORNER = 0.13f
+
+    /** Scales [art] to [size] and rounds its corners. */
+    fun round(art: Bitmap, size: Int, recycle: Boolean = false): Bitmap {
+        val src = if (art.width == size && art.height == size) art else Bitmap.createScaledBitmap(art, size, size, true)
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val oc = Canvas(out)
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        p.shader = BitmapShader(art, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-        val rad = size * 0.17f
+        p.shader = BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        val rad = size * CORNER
         oc.drawRoundRect(RectF(0f, 0f, size.toFloat(), size.toFloat()), rad, rad, p)
-        art.recycle()
+        if (src !== art) src.recycle()
+        if (recycle) art.recycle()
         return out
     }
 }
@@ -69,10 +79,23 @@ object IconRenderer {
 class AppRepository(private val ctx: Context) {
     private val la = ctx.getSystemService(LauncherApps::class.java)
     private val um = ctx.getSystemService(UserManager::class.java)
+    private val prefs = Prefs(ctx)
+    @Volatile private var roles: Map<String, SystemIcons.Role> = emptyMap()
+
+    /** Your own picture first, then the console-style system icon, then the app's real icon. */
+    private fun iconFor(key: String, info: LauncherActivityInfo, user: UserHandle, px: Int): Bitmap {
+        CustomIcons.load(ctx, key)?.let { return IconRenderer.round(it, px, recycle = true) }
+        val me = Process.myUserHandle()
+        if (prefs.consoleIcons && user == me) {
+            roles[info.componentName.packageName]?.let { return IconRenderer.round(SystemIcons.render(it, px), px, recycle = true) }
+        }
+        return IconRenderer.render(info.getIcon(640), px, user != me)
+    }
 
     fun load(iconPx: Int): List<AppEntry> {
         val out = ArrayList<AppEntry>()
         val me = Process.myUserHandle()
+        roles = runCatching { SystemIcons.roles(ctx) }.getOrDefault(emptyMap())
         for (user in la.profiles) {
             val serial = um.getSerialNumberForUser(user)
             val list = runCatching { la.getActivityList(null, user) }.getOrDefault(emptyList())
@@ -89,7 +112,7 @@ class AppRepository(private val ctx: Context) {
                     ctx.packageManager.getPackageInfo(cn.packageName, 0).versionName
                 }.getOrNull()
                 val subtitle = if (ver.isNullOrBlank()) cn.packageName else "Ver. " + ver.take(18)
-                val icon = runCatching { IconRenderer.render(info.getIcon(640), iconPx, user != me) }
+                val icon = runCatching { iconFor(key, info, user, iconPx) }
                     .getOrElse { blank(iconPx) }
                 out.add(AppEntry(key, label, subtitle, icon, cn, user, isSystem, info))
             }
@@ -99,7 +122,7 @@ class AppRepository(private val ctx: Context) {
 
     fun bannerIcon(app: AppEntry, px: Int): Bitmap? {
         val info = app.source as? LauncherActivityInfo ?: return null
-        return runCatching { IconRenderer.render(info.getIcon(640), px, app.user != Process.myUserHandle()) }.getOrNull()
+        return runCatching { iconFor(app.key, info, app.user ?: Process.myUserHandle(), px) }.getOrNull()
     }
 
     private fun blank(px: Int): Bitmap {

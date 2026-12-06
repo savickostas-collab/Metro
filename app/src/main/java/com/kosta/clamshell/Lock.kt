@@ -107,7 +107,7 @@ class LockActivity : Activity(), LockView.Host {
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
-                Intent.ACTION_SCREEN_ON -> if (!finishing) { view.appear(); startMusic() }
+                Intent.ACTION_SCREEN_ON -> if (!finishing) { view.appear(); startMusic(); view.postDelayed({ if (!finishing) startMusic() }, 1200) }
                 Intent.ACTION_SCREEN_OFF -> if (!finishing) { view.closeLid(); deck.pause() }
             }
         }
@@ -239,7 +239,7 @@ class LockActivity : Activity(), LockView.Host {
 
     private fun finishQuietly() {
         finish()
-        @Suppress("DEPRECATION") overridePendingTransition(0, android.R.anim.fade_out)
+        @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 }
 
@@ -280,7 +280,7 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
     fun split(done: () -> Unit) {
         if (splitAt == 0L) splitAt = SystemClock.uptimeMillis()
         invalidate()
-        postDelayed({ done() }, 420)
+        postDelayed({ done() }, 500)
     }
 
     private fun lidAngle(now: Long): Float {
@@ -295,7 +295,7 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
 
     private fun splitT(now: Long): Float {
         if (splitAt == 0L) return 0f
-        val t = ((now - splitAt) / 380f).coerceIn(0f, 1f)
+        val t = ((now - splitAt) / 460f).coerceIn(0f, 1f)
         // small pop apart, then accelerate away
         return (t * t * (3f - 2f * t)) * 0.15f + t * t * t * 0.85f
     }
@@ -323,12 +323,22 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
             super.draw(Canvas(b))
             drawFrame = { c -> c.drawBitmap(b, 0f, 0f, null) }
         }
-        canvas.drawColor(Color.BLACK)
-        // bottom half (slides down when splitting)
+        // while splitting, the gap is see-through: the HOME screen shows behind
+        if (sp <= 0f) canvas.drawColor(Color.BLACK)
+        val tiltDeg = 22f * sp
+        val shrink = 1f - 0.07f * sp
+        // bottom half: tips forward and drops away
         canvas.save()
+        canvas.translate(0f, sp * (h - hy + dp(40f)))
+        if (sp > 0f) {
+            canvas.scale(shrink, shrink, w / 2f, hy)
+            lidCam.save(); lidCam.setLocation(0f, 0f, -h / 72f * 1.8f); lidCam.rotateX(-tiltDeg); lidCam.getMatrix(lidM); lidCam.restore()
+            lidM.preTranslate(-w / 2f, -hy); lidM.postTranslate(w / 2f, hy)
+            canvas.concat(lidM)
+        }
         canvas.clipRect(0f, hy, w, h)
-        canvas.translate(0f, sp * (h - hy + dp(20f)))
         drawFrame(canvas)
+        if (sp > 0f) { p.style = Paint.Style.FILL; p.shader = null; p.color = Style.alpha(Color.BLACK, 0.4f * sp); canvas.drawRect(0f, hy, w, h, p) }
         // the lid's shadow falls across the bottom screen while it's low
         if (lid > 0f) {
             val shade = (lid / 180f).coerceIn(0f, 1f)
@@ -339,11 +349,14 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
         canvas.restore()
         // top half: swings up on its hinge when waking, flies up when splitting
         canvas.save()
-        canvas.translate(0f, -sp * (hy + dp(20f)))
-        if (lid != 0f) {
+        canvas.translate(0f, -sp * (hy + dp(40f)))
+        if (sp > 0f) canvas.scale(shrink, shrink, w / 2f, hy)
+        // past fully open: the lid keeps swinging back as it rises
+        val lidEff = lid - tiltDeg
+        if (lidEff != 0f) {
             lidCam.save()
             lidCam.setLocation(0f, 0f, -h / 72f * 1.8f)
-            lidCam.rotateX(-lid)
+            lidCam.rotateX(-lidEff)
             lidCam.getMatrix(lidM)
             lidCam.restore()
             lidM.preTranslate(-w / 2f, -hy)
@@ -356,9 +369,9 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
             // the screen catches less light while it's still tilted
             val dim = (lid / 90f).coerceIn(0f, 1f) * 0.45f
             if (dim > 0.01f) { p.style = Paint.Style.FILL; p.shader = null; p.color = Style.alpha(Color.BLACK, dim); canvas.drawRect(0f, 0f, w, hy, p) }
+            if (sp > 0f) { p.style = Paint.Style.FILL; p.shader = null; p.color = Style.alpha(Color.BLACK, 0.4f * sp); canvas.drawRect(0f, 0f, w, hy, p) }
         }
         canvas.restore()
-        if (sp > 0f) { p.style = Paint.Style.FILL; p.shader = null; p.color = Style.alpha(Color.BLACK, 0.5f * sp); canvas.drawRect(0f, 0f, w, h, p) }
         if ((lid != 0f && !closed) || splitAt != 0L) postInvalidateOnAnimation()
     }
 

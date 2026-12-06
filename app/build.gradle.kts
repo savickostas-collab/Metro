@@ -16,7 +16,7 @@ android {
         // CI sets VERSION_CODE (run number + 1); hand-built APKs are build 1.
         val code = (System.getenv("VERSION_CODE") ?: "1").toInt()
         versionCode = code
-        versionName = "1.8 (build $code)"
+        versionName = "1.9 (build $code)"
     }
 
     signingConfigs {

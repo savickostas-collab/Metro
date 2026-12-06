@@ -68,7 +68,7 @@
             android:screenOrientation="portrait"
             android:showWhenLocked="true"
             android:taskAffinity="com.kosta.clamshell.lock"
-            android:theme="@style/Home" />
+            android:theme="@style/Lock" />
 
         <service
             android:name=".NotifService"

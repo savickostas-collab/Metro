@@ -33,6 +33,21 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("sfxVolume", 100)
         set(v) = sp.edit().putInt("sfxVolume", v.coerceIn(0, 100)).apply()
 
+    /** Swap everyday apps' icons for Clamshell's own console-style ones. */
+    var consoleIcons: Boolean
+        get() = sp.getBoolean("consoleIcons", true)
+        set(v) = sp.edit().putBoolean("consoleIcons", v).apply()
+
+    /** Background for the Basic themes: "classic" or "tiles". */
+    var basicPattern: String
+        get() = sp.getString("basicPattern", "classic") ?: "classic"
+        set(v) = sp.edit().putString("basicPattern", v).apply()
+
+    /** Bumped whenever icons change so HOME reloads them. */
+    var iconsVersion: Int
+        get() = sp.getInt("iconsVersion", 0)
+        set(v) = sp.edit().putInt("iconsVersion", v).apply()
+
     var autoUpdateCheck: Boolean
         get() = sp.getBoolean("autoUpdate", true)
         set(v) = sp.edit().putBoolean("autoUpdate", v).apply()

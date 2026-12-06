@@ -257,6 +257,21 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
                     refresh()
                 })
                 toggle("Open apps with", Glyphs.STAR, "Two taps: the first shows the app on the top screen, the second opens it.", listOf("Two taps", "One tap"), if (prefs.oneTap) 1 else 0) { prefs.oneTap = it == 1 }
+                toggle("Icon style", Glyphs.GRID, "Console style swaps the icons of everyday apps (store, camera, gallery, settings...) for Clamshell's own console-style ones.",
+                    listOf("Console", "Original"), if (prefs.consoleIcons) 0 else 1) {
+                    prefs.consoleIcons = it == 0; prefs.iconsVersion = prefs.iconsVersion + 1
+                }
+                toggle("Basic theme background", Glyphs.PALETTE, "Classic is the plain pinstriped look of the original HOME Menu. Tiles is the rounded tile wall.",
+                    listOf("Classic", "Tiles"), if (prefs.basicPattern == "tiles") 1 else 0) {
+                    prefs.basicPattern = if (it == 1) "tiles" else "classic"; host.applyLook()
+                }
+                val mine = CustomIcons.count(context)
+                if (mine > 0) action("Reset my icons ($mine)", Glyphs.BACK, "Put back the normal icon for every app you gave your own picture.") {
+                    modal = Modal("Put back the normal icon for all $mine apps with your own pictures?", "Reset") {
+                        CustomIcons.resetAll(context); prefs.iconsVersion = prefs.iconsVersion + 1; refresh()
+                    }
+                }
+                text("Tip: hold an icon on the HOME Menu and drag it to \"Change icon\" to use any picture from your phone.", Glyphs.INFO)
                 toggle("3D tilt effect", Glyphs.SUN, "Tilting the phone shifts the top screen for a fake 3D look.", listOf("On", "Off"), onOff(prefs.tilt)) { prefs.tilt = it == 0 }
                 action("Sort all icons A–Z", Glyphs.GRID, "Put every icon back in alphabetical order.") {
                     modal = Modal("Put every icon back in alphabetical order? Your arrangement will be lost.", "Sort") { host.sortIcons() }

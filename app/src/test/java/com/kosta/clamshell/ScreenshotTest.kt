@@ -52,13 +52,36 @@ class ScreenshotTest {
         "Notes" to 0xFFFFC107, "Weather" to 0xFF4FC3F7,
     )
 
+    private val ROLES = mapOf(
+        "Camera" to SystemIcons.Role.CAMERA, "Chrome" to SystemIcons.Role.BROWSER, "Clock" to SystemIcons.Role.CLOCK,
+        "Gallery" to SystemIcons.Role.GALLERY, "Gmail" to SystemIcons.Role.MAIL, "Maps" to SystemIcons.Role.MAPS,
+        "Messages" to SystemIcons.Role.MESSAGES, "Phone" to SystemIcons.Role.PHONE, "Play Store" to SystemIcons.Role.SHOP,
+        "Settings" to SystemIcons.Role.SETTINGS, "Calculator" to SystemIcons.Role.CALCULATOR, "Notes" to SystemIcons.Role.NOTES,
+        "Weather" to SystemIcons.Role.WEATHER,
+    )
+
+    @Test fun systemIcons() {
+        val roles = SystemIcons.Role.values()
+        val sz = 200; val g = 24; val cols = 6
+        val rowsN = (roles.size + cols - 1) / cols
+        val b = android.graphics.Bitmap.createBitmap(cols * (sz + g) + g, rowsN * (sz + g) + g, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = Canvas(b); c.drawColor(0xFFEEF1F4.toInt())
+        for ((i, r) in roles.withIndex()) {
+            val ic = IconRenderer.round(SystemIcons.render(r, sz), sz, recycle = true)
+            c.drawBitmap(ic, (g + (i % cols) * (sz + g)).toFloat(), (g + (i / cols) * (sz + g)).toFloat(), null)
+        }
+        java.io.File("build/shots").mkdirs()
+        java.io.FileOutputStream("build/shots/14_system_icons.png").use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     private fun makeApps(): Map<String, AppEntry> {
         val out = LinkedHashMap<String, AppEntry>()
         for ((n, col) in names) {
             val bg = col.toInt()
             val light = Color.luminance(bg) > 0.6f
             val d = AdaptiveIconDrawable(ColorDrawable(bg), Letter(n.take(1), if (light) 0xFF333333.toInt() else Color.WHITE))
-            val icon = IconRenderer.render(d, 240)
+            val role = ROLES[n]
+            val icon = if (role != null) IconRenderer.round(SystemIcons.render(role, 240), 240, recycle = true) else IconRenderer.render(d, 240)
             out[n] = AppEntry(n, n, "Ver. 1.0.${n.length}", icon, null, null, n == "Settings")
         }
         return out
@@ -68,6 +91,8 @@ class ScreenshotTest {
         override fun launchApp(app: AppEntry, bounds: Rect) {}
         override fun showAppInfo(app: AppEntry, bounds: Rect) {}
         override fun uninstallApp(app: AppEntry) {}
+        override fun changeIcon(app: AppEntry) {}
+        override fun hasCustomIcon(app: AppEntry) = false
         override fun applet(id: Int) {}
         override fun openSettings() {}
         override fun expandNotifications() {}

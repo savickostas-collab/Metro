@@ -112,6 +112,31 @@ object Art {
         }
     }
 
+    /** Top screen of the original console menu: clean white-to-grey with fine pinstripes and a soft spotlight. */
+    fun classicTop(c: Canvas, w: Float, h: Float, pal: Palette, d: Float) {
+        vgrad(c, w, h, intArrayOf(pal.topA, pal.topA, pal.topB), floatArrayOf(0f, 0.35f, 1f))
+        p.reset(); p.isAntiAlias = false
+        p.color = if (pal.dark) 0x0AFFFFFF else Style.alpha(pal.pattern, 0.55f)
+        var y = 0f
+        while (y < h) { c.drawRect(0f, y, w, y + 1.2f * d, p); y += 4f * d }
+        p.isAntiAlias = true
+        p.color = Color.BLACK; p.shader = RadialGradient(w / 2f, h * 0.42f, w * 0.62f,
+            if (pal.dark) 0x1EFFFFFF else 0x99FFFFFF.toInt(), 0x00FFFFFF, Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, p); p.shader = null
+        // faint floor line the banner seems to stand on
+        p.color = Color.BLACK; p.shader = LinearGradient(0f, h * 0.7f, 0f, h, 0x00000000, if (pal.dark) 0x30000000 else 0x14203040, Shader.TileMode.CLAMP)
+        c.drawRect(0f, h * 0.7f, w, h, p); p.shader = null
+    }
+
+    /** Bottom screen: plain and light, with a very fine grid. */
+    fun classicBottom(c: Canvas, w: Float, h: Float, pal: Palette, d: Float) {
+        vgrad(c, w, h, intArrayOf(pal.botA, pal.botB))
+        p.reset(); p.isAntiAlias = false; p.color = Style.alpha(pal.dots, 0.7f)
+        val sp = 12 * d
+        var x = 0f; while (x < w) { c.drawRect(x, 0f, x + 0.8f * d, h, p); x += sp }
+        var y = 0f; while (y < h) { c.drawRect(0f, y, w, y + 0.8f * d, p); y += sp }
+    }
+
     fun dots(c: Canvas, w: Float, h: Float, pal: Palette, d: Float) {
         vgrad(c, w, h, intArrayOf(pal.botA, pal.botB))
         p.reset(); p.isAntiAlias = true; p.color = pal.dots
@@ -176,9 +201,17 @@ object Art {
 
 // ====================================================================== built-ins
 
+/** Which background the Basic themes use (set from Settings). */
+object ThemeOptions {
+    @Volatile var classic = true
+    fun top(c: Canvas, w: Float, h: Float, pal: Palette, d: Float) = if (classic) Art.classicTop(c, w, h, pal, d) else Art.tiles(c, w, h, pal, d)
+    fun bottom(c: Canvas, w: Float, h: Float, pal: Palette, d: Float) = if (classic) Art.classicBottom(c, w, h, pal, d) else Art.dots(c, w, h, pal, d)
+}
+
 class BasicTheme(id: String, name: String, private val mode: Int) : HomeTheme(id, name) {
     override val music = MusicSynth.HOME
-    override fun buildTop(c: Canvas, w: Float, h: Float, pal: Palette, d: Float) = Art.tiles(c, w, h, pal, d)
+    override fun buildTop(c: Canvas, w: Float, h: Float, pal: Palette, d: Float) = ThemeOptions.top(c, w, h, pal, d)
+    override fun buildBottom(c: Canvas, w: Float, h: Float, pal: Palette, d: Float) = ThemeOptions.bottom(c, w, h, pal, d)
     override fun palette(systemDark: Boolean) = when (mode) {
         1 -> Style.LIGHT; 2 -> Style.DARK; else -> if (systemDark) Style.DARK else Style.LIGHT
     }
@@ -187,7 +220,8 @@ class BasicTheme(id: String, name: String, private val mode: Int) : HomeTheme(id
 /** The 3DS's coloured "Basic" themes: a tinted HOME Menu with the same layout. */
 class BasicColorTheme(id: String, name: String, private val base: Int) : HomeTheme(id, name) {
     override val music = MusicSynth.HOME
-    override fun buildTop(c: Canvas, w: Float, h: Float, pal: Palette, d: Float) = Art.tiles(c, w, h, pal, d)
+    override fun buildTop(c: Canvas, w: Float, h: Float, pal: Palette, d: Float) = ThemeOptions.top(c, w, h, pal, d)
+    override fun buildBottom(c: Canvas, w: Float, h: Float, pal: Palette, d: Float) = ThemeOptions.bottom(c, w, h, pal, d)
     override fun palette(systemDark: Boolean): Palette {
         fun w(f: Float) = Style.mix(base, Color.WHITE, f)
         fun k(f: Float) = Style.mix(base, 0xFF101418.toInt(), f)

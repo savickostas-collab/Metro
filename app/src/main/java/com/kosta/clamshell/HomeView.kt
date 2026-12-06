@@ -51,6 +51,9 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         fun saveRows(rows: Int)
         fun sfx(id: Int)
         fun bannerIcon(app: AppEntry, px: Int): Bitmap?
+        /** Pick a picture for [app]'s icon, or put the normal one back if it already has one. */
+        fun changeIcon(app: AppEntry)
+        fun hasCustomIcon(app: AppEntry): Boolean
     }
 
     companion object {
@@ -92,6 +95,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         private const val Z_NONE = 0
         private const val Z_INFO = 1
         private const val Z_UNINSTALL = 2
+        private const val Z_ICON = 3
 
     }
 
@@ -125,7 +129,8 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     private var drawerApps: List<AppEntry> = emptyList()
     private var drawerPress = -1
     private val drawerRowH get() = dp(54f)
-    private val zoneInfo = RectF(); private val zoneUninstall = RectF()
+    private val zoneInfo = RectF(); private val zoneUninstall = RectF(); private val zoneIcon = RectF()
+    private var dragHasCustom = false
 
     private var cell = 1f
     private var inset = 0f
@@ -290,10 +295,10 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
 
         val zw = dp(32f); val zh = dp(28f); val fy = footer.centerY()
         zoomOut.set(footer.left + dp(10f), fy - zh / 2, footer.left + dp(10f) + zw, fy + zh / 2)
-        zoomIn.set(footer.right - dp(10f) - zw, fy - zh / 2, footer.right - dp(10f), fy + zh / 2)
+        zoomIn.set(zoomOut.right + dp(6f), fy - zh / 2, zoomOut.right + dp(6f) + zw, fy + zh / 2)
         track.setEmpty()
         val ph = dp(34f)
-        pillR.set(zoomOut.right + dp(12f), fy - ph / 2, zoomIn.left - dp(12f), fy + ph / 2)
+        pillR.set(zoomIn.right + dp(14f), fy - ph / 2, footer.right - dp(10f), fy + ph / 2)
         openR.set(pillR.left, pillR.top, pillR.left + pillR.width() * 0.62f, pillR.bottom)
         appsR.set(openR.right, pillR.top, pillR.right, pillR.bottom)
 
@@ -303,11 +308,12 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     }
 
     private fun layoutZones() {
-        val m = dp(14f); val g = dp(12f)
+        val m = dp(12f); val g = dp(10f)
         val top = stage.top + m; val bot = stage.bottom - m
-        val mid = stage.centerX()
-        zoneInfo.set(stage.left + m, top, mid - g / 2, bot)
-        zoneUninstall.set(mid + g / 2, top, stage.right - m, bot)
+        val zw = (stage.width() - 2 * m - 2 * g) / 3f
+        zoneInfo.set(stage.left + m, top, stage.left + m + zw, bot)
+        zoneIcon.set(zoneInfo.right + g, top, zoneInfo.right + g + zw, bot)
+        zoneUninstall.set(zoneIcon.right + g, top, stage.right - m, bot)
     }
 
     private fun layoutGrid() {
@@ -326,7 +332,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
 
     private fun buildCellBitmaps() {
         shadowMargin = dp(6f)
-        artInset = frame * 0.08f
+        artInset = frame * 0.1f
         frameBmp?.recycle(); emptyBmp?.recycle(); glossBmp?.recycle()
         frameBmp = makeFrame(frame, shadowMargin, dp(2.6f), dp(1.3f))
         emptyBmp = makeEmpty(frame, shadowMargin)
@@ -339,7 +345,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         val c = Canvas(b)
         val q = Paint(Paint.ANTI_ALIAS_FLAG)
         val r = RectF(sm, sm, sm + f, sm + f)
-        val fr = f * 0.16f
+        val fr = f * 0.11f
         q.color = pal.frameTop
         q.setShadowLayer(blur, 0f, dy, pal.shadow)
         c.drawRoundRect(r, fr, fr, q)
@@ -358,7 +364,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         val q = Paint(Paint.ANTI_ALIAS_FLAG)
         val e = f * 0.07f
         val r = RectF(sm + e, sm + e, sm + f - e, sm + f - e)
-        val fr = (f - 2 * e) * 0.16f
+        val fr = (f - 2 * e) * 0.11f
         q.color = Color.BLACK; q.shader = LinearGradient(0f, r.top, 0f, r.bottom, pal.emptyTop, pal.emptyBot, Shader.TileMode.CLAMP)
         c.drawRoundRect(r, fr, fr, q)
         q.color = Color.BLACK; q.shader = LinearGradient(0f, r.top, 0f, r.top + r.height() * 0.3f,
@@ -374,7 +380,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         val q = Paint(Paint.ANTI_ALIAS_FLAG)
-        val rad = s * 0.17f
+        val rad = s * IconRenderer.CORNER
         q.color = Color.BLACK; q.shader = LinearGradient(0f, 0f, 0f, s * 0.52f,
             intArrayOf(0x5CFFFFFF, 0x1AFFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.85f, 1f), Shader.TileMode.CLAMP)
         c.drawRoundRect(RectF(0f, 0f, s.toFloat(), s.toFloat()), rad, rad, q)
@@ -586,7 +592,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
             if (art != null) c.drawBitmap(art, null, tmp, bmpPaint)
             bigGlossBmp?.let { c.drawBitmap(it, null, tmp, bmpPaint) }
             if (shineU in 0f..1f) {
-                val rad = tmp.width() * 0.17f
+                val rad = tmp.width() * IconRenderer.CORNER
                 clipPath.reset(); clipPath.addRoundRect(tmp, rad, rad, android.graphics.Path.Direction.CW)
                 c.save(); c.clipPath(clipPath)
                 val bx = tmp.left - s * 0.6f + shineU * s * 1.9f
@@ -598,7 +604,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
             }
         } else {
             // the back of the card
-            val rad = tmp.width() * 0.17f
+            val rad = tmp.width() * IconRenderer.CORNER
             p.style = Paint.Style.FILL; p.color = Color.BLACK
             p.shader = LinearGradient(0f, tmp.top, 0f, tmp.bottom, Style.alpha(Style.mix(pal.accent, Color.WHITE, 0.35f), alpha),
                 Style.alpha(pal.accent, alpha), Shader.TileMode.CLAMP)
@@ -720,6 +726,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     private fun drawZones(c: Canvas) {
         val app = dragKey?.let { apps[it] }
         drawZone(c, zoneInfo, Glyphs.INFO, "App info", hoverZone == Z_INFO, true)
+        drawZone(c, zoneIcon, if (dragHasCustom) Glyphs.BACK else Glyphs.PALETTE, if (dragHasCustom) "Reset icon" else "Change icon", hoverZone == Z_ICON, true)
         drawZone(c, zoneUninstall, Glyphs.TRASH, if (app?.isSystem == true) "Can't uninstall" else "Uninstall",
             hoverZone == Z_UNINSTALL, app?.isSystem != true)
         tp.reset(); tp.textAlign = Paint.Align.LEFT; tp.isAntiAlias = true; tp.textAlign = Paint.Align.CENTER
@@ -742,9 +749,10 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
             p.pathEffect = null; p.style = Paint.Style.FILL
         }
         val ink = if (hot && enabled) Color.WHITE else Style.alpha(pal.text, a)
-        Glyphs.draw(c, glyph, r.centerX(), r.centerY() - dp(10f), dp(38f), ink, if (hot) pal.accent else pal.topA)
+        Glyphs.draw(c, glyph, r.centerX(), r.centerY() - dp(10f), dp(34f), ink, if (hot) pal.accent else pal.topA)
         tp.reset(); tp.textAlign = Paint.Align.LEFT; tp.isAntiAlias = true; tp.textAlign = Paint.Align.CENTER
-        tp.typeface = fontBold; tp.textSize = dp(14f); tp.color = ink
+        tp.typeface = fontBold; tp.textSize = dp(13f); tp.color = ink
+        while (tp.measureText(label) > r.width() - dp(8f) && tp.textSize > dp(9f)) tp.textSize -= dp(0.5f)
         c.drawText(label, r.centerX(), r.centerY() + dp(26f), tp)
     }
 
@@ -823,7 +831,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         val pulse = 0.5f + 0.5f * sin(now / 1000f * 2f * PI.toFloat() / 1.15f)
         val e = dp(3.5f)
         tmp2.set(r); tmp2.inset(-e, -e)
-        val rad = frame * 0.16f + e
+        val rad = frame * 0.11f + e
         p.shader = null; p.style = Paint.Style.STROKE
         p.color = Style.alpha(pal.accent, 0.16f + 0.16f * pulse); p.strokeWidth = dp(9f)
         c.drawRoundRect(tmp2, rad, rad, p)
@@ -838,7 +846,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     private fun drawHover(c: Canvas, r: RectF, occupied: Boolean) {
         val e = dp(3f)
         tmp2.set(r); tmp2.inset(-e, -e)
-        val rad = frame * 0.16f + e
+        val rad = frame * 0.11f + e
         p.shader = null
         p.style = Paint.Style.FILL; p.color = Style.alpha(pal.accent, if (occupied) 0.12f else 0.22f)
         c.drawRoundRect(tmp2, rad, rad, p)
@@ -1097,6 +1105,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         if (apps[key] == null) return
         mode = M_DRAG
         dragKey = key; dragFrom = pressSlot
+        dragHasCustom = apps[key]?.let { host.hasCustomIcon(it) } ?: false
         dragX = lastX; dragY = lastY
         dragStart = SystemClock.uptimeMillis()
         hoverSlot = pressSlot; hoverZone = Z_NONE
@@ -1109,6 +1118,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         val oldS = hoverSlot; val oldZ = hoverZone
         hoverZone = when {
             zoneInfo.contains(dragX, dragY) -> Z_INFO
+            zoneIcon.contains(dragX, dragY) -> Z_ICON
             zoneUninstall.contains(dragX, dragY) -> Z_UNINSTALL
             else -> Z_NONE
         }
@@ -1135,6 +1145,10 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
                 slotFrame(dragFrom, tmp); val r = Rect(); tmp.roundOut(r)
                 anims[key] = Anim(from, now, 280L, false)
                 host.sfx(Sfx.DROP); host.showAppInfo(app, r)
+            }
+            hoverZone == Z_ICON && app != null -> {
+                anims[key] = Anim(from, now, 280L, false)
+                host.sfx(Sfx.DROP); host.changeIcon(app)
             }
             hoverZone == Z_UNINSTALL && app != null -> {
                 anims[key] = Anim(from, now, 280L, false)

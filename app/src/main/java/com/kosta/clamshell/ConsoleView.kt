@@ -113,7 +113,10 @@ abstract class ConsoleView(context: Context) : View(context) {
     /** Applies shell colour + theme; rebuilds artwork when something changed. Returns true if it did. */
     fun applyTheme(shell: Shell, theme: HomeTheme, systemDark: Boolean, tilt: Boolean): Boolean {
         val newPal = theme.palette(systemDark)
-        val changed = shell != this.shell || newPal != pal || theme !== this.theme
+        val classic = Prefs(context).basicPattern != "tiles"
+        ThemeOptions.classic = classic
+        val changed = shell != this.shell || newPal != pal || theme !== this.theme || classic != variantClassic
+        variantClassic = classic
         this.shell = shell
         this.theme = theme
         this.pal = newPal
@@ -123,6 +126,8 @@ abstract class ConsoleView(context: Context) : View(context) {
         invalidate()
         return changed
     }
+
+    private var variantClassic = true
 
     fun currentPalette() = pal
 
