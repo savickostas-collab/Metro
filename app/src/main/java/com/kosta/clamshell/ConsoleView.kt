@@ -31,7 +31,7 @@ internal fun easeOutBack(t: Float): Float {
  * The handheld itself: shell, hinge lights, SELECT/HOME/START, the two screens with the
  * theme's backgrounds and the top-screen status bar. Subclasses fill the screens.
  */
-abstract class ConsoleView(context: Context) : View(context) {
+abstract class ConsoleView(context: Context) : View(context), StatusTarget {
 
     companion object {
         const val NET_NONE = 0
@@ -40,6 +40,8 @@ abstract class ConsoleView(context: Context) : View(context) {
         const val B_SELECT = 100
         const val B_HOME = 101
         const val B_START = 102
+        /** Round button at the left of the button row that swaps to the other launcher. */
+        const val B_SWITCH = 110
         /** Top screen height as a share of its width: Normal, Tall, Taller. */
         val TOP_RATIOS = floatArrayOf(0.58f, 0.72f, 0.86f)
         val TOP_CAPS = floatArrayOf(0.33f, 0.38f, 0.43f)
@@ -125,6 +127,11 @@ abstract class ConsoleView(context: Context) : View(context) {
     protected val btnRow = RectF()
     protected val status = RectF(); protected val stage = RectF()
     protected val btnSelect = RectF(); protected val btnHome = RectF(); protected val btnStart = RectF()
+    protected val btnSwitch = RectF()
+
+    /** Shows the round switch-launcher button in the button row (HOME only). */
+    var showSwitch = false
+        set(v) { field = v; invalidate() }
 
     protected var shellBmp: Bitmap? = null
     protected var topBg: Bitmap? = null
@@ -229,7 +236,7 @@ abstract class ConsoleView(context: Context) : View(context) {
         invalidate()
     }
 
-    fun setStatus(time: String, dShort: String, dLong: String, batt: Int, chg: Boolean, netKind: Int, level: Int) {
+    override fun setStatus(time: String, dShort: String, dLong: String, batt: Int, chg: Boolean, netKind: Int, level: Int) {
         timeText = time; dateShort = dShort; dateLong = dLong
         battery = batt; charging = chg; net = netKind; netLevel = level
         invalidate()
@@ -276,6 +283,8 @@ abstract class ConsoleView(context: Context) : View(context) {
         btnHome.set(w / 2 - hw / 2, by - hh / 2, w / 2 + hw / 2, by + hh / 2)
         btnSelect.set(btnHome.left - gap2 - sw, by - sh / 2, btnHome.left - gap2, by + sh / 2)
         btnStart.set(btnHome.right + gap2, by - sh / 2, btnHome.right + gap2 + sw, by + sh / 2)
+        val swr = dp(14f); val swx = (btnSelect.left - dp(18f)).coerceAtMost(dp(40f))
+        btnSwitch.set(swx - swr, by - swr + dp(2f), swx + swr, by + swr + dp(2f))
 
         layoutContent()
         buildShell()
@@ -429,6 +438,7 @@ abstract class ConsoleView(context: Context) : View(context) {
         for ((id, r) in arrayOf(B_SELECT to btnSelect, B_HOME to btnHome, B_START to btnStart)) {
             tmp.set(r); tmp.inset(-dp(8f), -dp(9f)); if (tmp.contains(x, y)) return id
         }
+        if (showSwitch) { tmp.set(btnSwitch); tmp.inset(-dp(10f), -dp(8f)); if (tmp.contains(x, y)) return B_SWITCH }
         return -1
     }
 
@@ -477,7 +487,24 @@ abstract class ConsoleView(context: Context) : View(context) {
         c.drawText("SELECT", btnSelect.centerX(), ly, tp)
         c.drawText("HOME", btnHome.centerX(), ly, tp)
         c.drawText("START", btnStart.centerX(), ly, tp)
+        if (showSwitch) c.drawText("PLAZA", btnSwitch.centerX(), ly, tp)
         tp.letterSpacing = 0f
+        if (showSwitch) drawSwitchButton(c)
+    }
+
+    private fun drawSwitchButton(c: Canvas) {
+        val r = btnSwitch
+        val pressed = pressedButton == B_SWITCH
+        val rad = r.width() / 2
+        p.style = Paint.Style.FILL; p.shader = null
+        p.color = Style.alpha(shell.hi, 0.6f); c.drawCircle(r.centerX(), r.centerY() + dp(1f), rad + dp(1.6f), p)
+        p.color = Style.alpha(shell.lo, 0.95f); c.drawCircle(r.centerX(), r.centerY(), rad + dp(1.6f), p)
+        val cy = r.centerY() + if (pressed) dp(1f) else 0f
+        val top = if (pressed) Style.mix(shell.base, shell.lo, 0.5f) else Style.mix(shell.hi, shell.base, 0.25f)
+        val bot = if (pressed) Style.mix(shell.base, shell.lo, 0.25f) else Style.mix(shell.base, shell.lo, 0.35f)
+        p.color = Color.BLACK; p.shader = LinearGradient(0f, cy - rad, 0f, cy + rad, top, bot, Shader.TileMode.CLAMP)
+        c.drawCircle(r.centerX(), cy, rad, p); p.shader = null
+        Glyphs.draw(c, Glyphs.TV, r.centerX(), cy, rad * 1.25f, Style.alpha(shell.ink, 0.95f), Style.mix(top, bot, 0.5f))
     }
 
     protected fun drawShellButton(c: Canvas, r: RectF, pressed: Boolean, glyph: Int) {

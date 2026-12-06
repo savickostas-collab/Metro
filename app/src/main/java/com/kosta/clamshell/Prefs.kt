@@ -109,6 +109,11 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("rows", 5).coerceIn(HomeView.MIN_ROWS, HomeView.MAX_ROWS)
         set(v) = sp.edit().putInt("rows", v).apply()
 
+    /** Which launcher HOME shows: "clamshell" or "plaza". */
+    var launcherMode: String
+        get() = sp.getString("launcherMode", "clamshell") ?: "clamshell"
+        set(v) = sp.edit().putString("launcherMode", v).apply()
+
     var layoutInitialized: Boolean
         get() = sp.getBoolean("layoutInit", false)
         set(v) = sp.edit().putBoolean("layoutInit", v).apply()

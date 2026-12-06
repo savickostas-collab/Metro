@@ -22,6 +22,14 @@ Plain Kotlin + framework Views, no libraries.
 - Sounds: original built-in UI sounds; imported 3DS themes that include sound effects (CWAV) use them;
   you can also load your own files (select, launch, back, button, tick, drag, drop, return, error).
 - Self-updater: checks this repo's `clamshell-v<build>` releases.
+- **Plaza**: a second launcher inside Clamshell. Tap the round TV button left of SELECT (or the CLAMSHELL
+  button on the Plaza's controller) to swap. The phone becomes a TV with a tablet controller in front:
+  - TV: a little town square where pals hang around in groups, each under an app you use a lot.
+    Pick an app and it floats up over the fountain; tap again (or Open) to start it. Swipe down for notifications.
+  - Controller: big framed icons on swipeable pages, quick buttons along the top, Open bar below.
+    Hold an icon to move it (hold at the side to change page), or drop it on App info / Uninstall.
+  - Its own layout, scenes (Sunny Day, Golden Hour, Starlit, Snow Day, or follow the time of day),
+    white or black controller, three original songs, its own sounds and its own settings (gear button).
 
 ## Build
 - Push to the `clamshell` branch: GitHub Actions builds a signed release APK and publishes it as

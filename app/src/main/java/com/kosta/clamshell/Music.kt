@@ -29,7 +29,10 @@ object MusicSynth {
     const val STARRY = 3
     const val SAKURA = 4
     const val CHIP = 5
-    const val COUNT = 6
+    const val PLAZA_DAY = 6
+    const val PLAZA_NIGHT = 7
+    const val PLAZA_SNOW = 8
+    const val COUNT = 9
 
     private enum class Inst { EPIANO, VIBES, BELL, MUSICBOX, PLUCK, SQUARE, SQUARE50, TRI, SUB, SAWBASS, PAD, LEAD, KICK, SNARE, HAT, SHAKER, RIM, WOOD, SOFTKICK }
 
@@ -82,6 +85,9 @@ object MusicSynth {
         STARRY -> starry()
         SAKURA -> sakura()
         CHIP -> chip()
+        PLAZA_DAY -> plazaDay()
+        PLAZA_NIGHT -> plazaNight()
+        PLAZA_SNOW -> plazaSnow()
         else -> home()
     }
 
@@ -222,6 +228,81 @@ object MusicSynth {
         val mel = listOf("E5/2 G5/2 C6/4 G5/2 E5/2 C5/4", "A4/2 C5/2 E5/4 A5/4 G5/4", "F5/2 A5/2 C6/4 A5/2 F5/2 A4/4", "G5/4 B5/4 D6/4 B5/4",
             "E5/2 G5/2 C6/4 G5/2 E5/2 C5/4", "A5/2 G5/2 E5/4 C5/4 E5/4", "F5/2 G5/2 A5/4 C6/4 A5/4", "G5/4 D6/4 C6/8")
         mel.forEachIndexed { i, m -> s.melody(i, m, Inst.SQUARE, 0.3f, -0.1f) }
+        return s
+    }
+
+    // ------------------------------------------------------------------ Plaza tracks
+
+    /** Walking bass: root, third, fifth, then a half-step lead into the next bar's root. */
+    private fun walk(s: Song, st: Float, root: Int, third: Int, next: Int, vel: Float) {
+        s.add(st, 3.6f, root, vel, Inst.SUB); s.add(st + 4, 3.6f, root + third, vel * 0.85f, Inst.SUB)
+        s.add(st + 8, 3.6f, root + 7, vel * 0.9f, Inst.SUB)
+        s.add(st + 12, 3.6f, if (next > root) next - 1 else next + 1, vel * 0.8f, Inst.SUB)
+    }
+
+    /** "Plaza Stroll": a lazy, sunny walk round the square. */
+    private fun plazaDay(): Song {
+        val s = Song(112f, 16, 8)
+        s.reverb = 0.24f
+        val prog = listOf("C3" to MAJ7, "A2" to MIN7, "D3" to MIN7, "G2" to DOM7, "E3" to MIN7, "A2" to DOM7, "D3" to MIN7, "C3" to MAJ7)
+        for ((bar, ch) in prog.withIndex()) {
+            val st = bar * 16f
+            val root = midiOf(ch.first)
+            val next = midiOf(prog[(bar + 1) % prog.size].first)
+            walk(s, st, root, ch.second[1], next, 0.5f)
+            // e-piano on the "and"s, like someone tapping along
+            val voicing = ch.second.map { root + 12 + it }.map { if (it > 67) it - 12 else it }
+            for ((h, l) in listOf(2f to 2f, 6f to 3f, 10f to 2f, 14f to 2f)) for (n in voicing) s.add(st + h, l, n, 0.17f, Inst.EPIANO, -0.2f)
+            for (i in 0 until 8) s.add(st + i * 2 + 1, 1f, 0, if (i % 2 == 0) 0.16f else 0.11f, Inst.SHAKER, 0.35f)
+            s.add(st, 2f, 0, 0.3f, Inst.SOFTKICK); s.add(st + 10, 2f, 0, 0.22f, Inst.SOFTKICK)
+            s.add(st + 4, 1f, 0, 0.2f, Inst.RIM, -0.25f); s.add(st + 12, 1f, 0, 0.2f, Inst.RIM, -0.25f)
+        }
+        val mel = listOf("E5/3 G5/3 C6/2 B5/4 G5/4", "A5/6 C6/2 E6/8", "F5/3 A5/3 D6/2 C6/4 A5/4", "B5/6 G5/2 F5/4 D5/4",
+            "E5/4 G5/4 B5/4 D6/4", "C#6/6 A5/2 E5/8", "F5/2 E5/2 D5/4 B4/2 C5/2 D5/4", "C5/12 ./4")
+        mel.forEachIndexed { i, m -> s.melody(i, m, Inst.VIBES, 0.4f, 0.15f) }
+        // a little whistle answering in the second half
+        s.melody(4, "./8 G6/2 A6/2 B6/4", Inst.BELL, 0.1f, 0.5f)
+        s.melody(7, "./8 E6/2 D6/2 C6/4", Inst.BELL, 0.1f, 0.5f)
+        return s
+    }
+
+    /** "Plaza Lullaby": the square after dark, lamps on. */
+    private fun plazaNight(): Song {
+        val s = Song(70f, 12, 8)
+        s.reverb = 0.4f
+        val prog = listOf("F2" to MAJ7, "D2" to MIN7, "Bb2" to MAJ7, "C3" to DOM7, "A2" to MIN7, "D2" to MIN7, "G2" to MIN7, "F2" to MAJ7)
+        for ((bar, ch) in prog.withIndex()) {
+            val st = bar * 12f
+            val r = midiOf(ch.first) + 12
+            for (n in ch.second) s.add(st, 12f, r + 12 + n, 0.07f, Inst.PAD)
+            s.add(st, 6f, r - 12, 0.32f, Inst.SUB); s.add(st + 6, 6f, r - 5, 0.24f, Inst.SUB)
+            val pat = listOf(r, r + 7, r + 12 + ch.second[1], r + 12 + ch.second[3] - 12, r + 7, r + 12)
+            pat.forEachIndexed { i, n -> s.add(st + i * 2, 4f, n, 0.15f, Inst.VIBES, if (i % 2 == 0) -0.3f else 0.3f) }
+        }
+        val mel = listOf("A5/4 C6/4 E6/4", "F6/6 D6/2 A5/4", "D6/4 F6/4 A6/4", "G6/8 E6/4",
+            "E6/4 C6/4 A5/4", "F5/6 A5/2 D6/4", "Bb5/4 D6/2 E6/6", "F6/12")
+        mel.forEachIndexed { i, m -> s.melody(i, m, Inst.MUSICBOX, 0.34f, 0.15f) }
+        return s
+    }
+
+    /** "Plaza Snowfall": bells, a bouncy bass and soft snow underfoot. */
+    private fun plazaSnow(): Song {
+        val s = Song(96f, 16, 8)
+        s.reverb = 0.32f
+        val prog = listOf("G2" to MAJ7, "E2" to MIN7, "C3" to MAJ7, "D3" to MAJ, "B2" to MIN7, "E2" to MIN7, "A2" to MIN7, "G2" to MAJ)
+        for ((bar, ch) in prog.withIndex()) {
+            val st = bar * 16f
+            val r = midiOf(ch.first)
+            for (i in 0 until 4) s.add(st + i * 4, 2.5f, r + if (i % 2 == 1) 7 else 0, 0.42f, Inst.PLUCK, -0.1f)
+            val tones = ch.second.map { r + 24 + it }
+            for (i in 0 until 8) s.add(st + i * 2, 3f, tones[(i * 3) % tones.size] + if (i >= 4) 12 else 0, 0.12f, Inst.BELL, if (i % 2 == 0) -0.45f else 0.45f)
+            for (n in ch.second) s.add(st, 16f, r + 24 + n, 0.07f, Inst.PAD)
+            for (i in 0 until 16) s.add(st + i, 1f, 0, if (i % 4 == 2) 0.2f else 0.09f, Inst.SHAKER, 0.3f)
+            s.add(st, 2f, 0, 0.28f, Inst.SOFTKICK); s.add(st + 8, 2f, 0, 0.24f, Inst.SOFTKICK)
+        }
+        val mel = listOf("B5/4 D6/4 F#6/8", "E6/6 D6/2 B5/8", "C6/4 E6/4 G6/4 E6/4", "F#6/8 A5/8",
+            "D6/4 B5/4 F#5/8", "G5/4 B5/4 E6/8", "C6/4 A5/4 F#5/4 A5/4", "G5/16")
+        mel.forEachIndexed { i, m -> s.melody(i, m, Inst.VIBES, 0.38f, 0.1f) }
         return s
     }
 
@@ -468,6 +549,9 @@ class BgmPlayer {
 
     val currentKey: String? @Synchronized get() = session?.key
 
+    /** Meant to be audible right now (not paused or stopped). */
+    val wanted: Boolean @Synchronized get() = session?.let { it.want && !it.stopped } == true
+
     fun setVolume(v: Float) { volume = v.coerceIn(0f, 1f) }
 
     @Synchronized fun play(key: String, p: Pcm) {
@@ -576,6 +660,8 @@ class FilePlayer(private val ctx: Context) {
 
     fun pause() { if (mp == null) return; target = 0f; h.removeCallbacks(fader); h.post(fader) }
 
+    val wanted: Boolean get() = mp != null && target > 0f
+
     fun resume() {
         val m = mp ?: return
         runCatching { if (!m.isPlaying) m.start() }
@@ -591,7 +677,8 @@ class FilePlayer(private val ctx: Context) {
 
 /** Which background music plays: the theme's, a built-in track, another theme's, or your own song. */
 object MusicChoice {
-    val TRACK_NAMES = listOf("HOME Menu", "Aqua Bubbles", "Sunset Drive", "Starry Night", "Sakura", "Pixel Party")
+    val TRACK_NAMES = listOf("HOME Menu", "Aqua Bubbles", "Sunset Drive", "Starry Night", "Sakura", "Pixel Party",
+        "Plaza Stroll", "Plaza Lullaby", "Plaza Snowfall")
 
     class Option(val key: String, val label: String, val sub: String)
 
@@ -695,6 +782,7 @@ class MusicDeck(private val ctx: Context) {
 
     fun pause() { bgm.pause(); file.pause() }
     fun stop() { wantKey = null; bgm.stop(); file.stop() }
+    val isPlaying: Boolean get() = bgm.wanted || file.wanted
     fun release() { stop(); loader.shutdown() }
 }
 

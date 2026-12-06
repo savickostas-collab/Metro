@@ -117,8 +117,7 @@ class LockActivity : Activity(), LockView.Host {
         if (!prefs.lockMusic) { deck.pause(); return }
         val am = getSystemService(AudioManager::class.java)
         if (am.ringerMode != AudioManager.RINGER_MODE_NORMAL || am.mode != AudioManager.MODE_NORMAL) return
-        val busy = runCatching { am.activePlaybackConfigurations.any { it.audioAttributes.usage == android.media.AudioAttributes.USAGE_MEDIA } }.getOrDefault(false)
-        if (busy) return
+        if (AudioCheck.othersPlaying(this, deck.isPlaying)) return
         val theme = Themes.resolve(this, prefs.themeId)
         val choice = prefs.lockBgmChoice.let { if (it == "same") prefs.bgmChoice else it }
         deck.setVolume(prefs.musicVolume / 100f * 0.8f)

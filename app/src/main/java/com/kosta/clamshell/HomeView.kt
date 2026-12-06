@@ -62,6 +62,8 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         fun media(): MediaInfo?
         fun mediaAllowed(): Boolean
         fun mediaAction(id: Int)
+        /** Swap to the Plaza launcher. */
+        fun switchMode() {}
     }
 
     companion object {
@@ -1320,6 +1322,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
             in 1..6, APPLET_NOTES, APPLET_MUSIC -> { host.sfx(Sfx.BUTTON); host.applet(id) }
             B_SELECT -> { host.sfx(Sfx.BUTTON); host.openSettings() }
             B_HOME -> homePressed()
+            B_SWITCH -> { host.sfx(Sfx.BUTTON); host.switchMode() }
             B_START -> { val k = selectedKey; if (k != null) launch(k) else host.sfx(Sfx.NOPE) }
             B_OPEN -> { val k = selectedKey; if (k != null) launch(k) else host.sfx(Sfx.NOPE) }
             B_APPS -> openDrawer(!drawerOpen)

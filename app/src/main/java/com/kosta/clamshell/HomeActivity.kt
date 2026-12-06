@@ -39,9 +39,14 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 
-class HomeActivity : Activity(), HomeView.Host {
+class HomeActivity : Activity(), HomeView.Host, PlazaView.Host {
 
     private lateinit var view: HomeView
+    private lateinit var plaza: PlazaView
+    private lateinit var plazaPrefs: PlazaPrefs
+    private lateinit var plazaSounds: PlazaSounds
+    private lateinit var stage: android.widget.FrameLayout
+    private val inPlaza get() = prefs.launcherMode == "plaza"
     private lateinit var prefs: Prefs
     private lateinit var repo: AppRepository
     private lateinit var sounds: SoundBank
@@ -71,30 +76,49 @@ class HomeActivity : Activity(), HomeView.Host {
         prefs = Prefs(this)
         repo = AppRepository(this)
         controls = Controls(this)
-        controls.onPrefsChanged = { applyPrefs(); if (prefs.music) startMusic() else bgm.pause() }
+        controls.onPrefsChanged = { applyPrefs(); startMusic() }
         sounds = SoundBank(this)
+        plazaPrefs = PlazaPrefs(this)
+        plazaSounds = PlazaSounds(this, plazaPrefs)
         bgm = MusicDeck(this)
         launcherApps = getSystemService(LauncherApps::class.java)
 
         window.setDecorFitsSystemWindows(false)
         view = HomeView(this, this)
-        setContentView(view)
-        view.setOnApplyWindowInsetsListener { _, ins ->
+        view.showSwitch = true
+        plaza = PlazaView(this, this)
+        stage = android.widget.FrameLayout(this)
+        val full = android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+        stage.addView(view, full)
+        stage.addView(plaza, android.widget.FrameLayout.LayoutParams(full))
+        setContentView(stage)
+        stage.setOnApplyWindowInsetsListener { _, ins ->
             val top = maxOf(
                 ins.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top,
                 ins.displayCutout?.safeInsetTop ?: 0
             )
             val bottom = ins.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
             view.setInsets(top, bottom)
+            plaza.setInsets(top, bottom)
             ins
         }
 
         applyPrefs()
+        showMode(false)
         reloadApps()
         launcherApps.registerCallback(appsCallback, main)
 
-        status = StatusSource(this, view)
-        status.onPush = { view.notifCount = notifCount() }
+        status = StatusSource(this, object : StatusTarget {
+            override fun setStatus(time: String, dShort: String, dLong: String, batt: Int, chg: Boolean, netKind: Int, level: Int) {
+                view.setStatus(time, dShort, dLong, batt, chg, netKind, level)
+                plaza.setStatus(time, dShort, dLong, batt, chg, netKind, level)
+            }
+        })
+        status.onPush = {
+            val n = notifCount(); view.notifCount = n; plaza.notifCount = n
+            // "time of day" scenes move on by themselves
+            if (plazaPrefs.themeId == "auto" && PlazaThemes.resolve("auto") !== plaza.theme) { applyPrefs(); if (isUp && inPlaza) startMusic() }
+        }
         status.start()
         sensorManager = getSystemService(SensorManager::class.java)
         gravity = sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
@@ -104,12 +128,14 @@ class HomeActivity : Activity(), HomeView.Host {
         super.onResume()
         isUp = true
         applyPrefs()
-        if (!prefs.layoutInitialized || prefs.iconsVersion != loadedIcons) reloadApps()
+        if (!prefs.layoutInitialized || !plazaPrefs.layoutInitialized || prefs.iconsVersion != loadedIcons) reloadApps()
         hideStatusBar()
         status.push()
-        startSensors()
-        view.setRunning(true)
+        if (!inPlaza) startSensors()
+        view.setRunning(!inPlaza)
+        plaza.setRunning(inPlaza)
         view.onReturn()
+        plaza.onReturn()
         startMusic()
         main.postDelayed(musicRetry, 800); main.postDelayed(musicRetry, 2000); main.postDelayed(musicRetry, 4000)
         runCatching { getSystemService(AudioManager::class.java).registerAudioPlaybackCallback(playbackWatch, main) }
@@ -120,9 +146,10 @@ class HomeActivity : Activity(), HomeView.Host {
         super.onPause()
         isUp = false
         controls.stop()
-        main.removeCallbacks(musicRetry)
+        main.removeCallbacks(musicRetry); main.removeCallbacks(musicRetryLate); mediaPlayers = -1
         runCatching { getSystemService(AudioManager::class.java).unregisterAudioPlaybackCallback(playbackWatch) }
         view.setRunning(false)
+        plaza.setRunning(false)
         stopSensors()
         bgm.pause()
     }
@@ -134,13 +161,13 @@ class HomeActivity : Activity(), HomeView.Host {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (isUp && Intent.ACTION_MAIN == intent.action) view.homePressed()
+        if (isUp && Intent.ACTION_MAIN == intent.action) { if (inPlaza) plaza.homePressed() else view.homePressed() }
     }
 
     @Deprecated("Deprecated in Java")
     @SuppressLint("MissingSuperCall", "GestureBackNavigation")
     override fun onBackPressed() {
-        view.handleBack()
+        if (inPlaza) plaza.handleBack() else view.handleBack()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -155,6 +182,7 @@ class HomeActivity : Activity(), HomeView.Host {
         io.shutdown()
         bg.shutdown()
         bgm.release()
+        plazaSounds.release()
     }
 
     // ------------------------------------------------------------------ setup helpers
@@ -173,15 +201,50 @@ class HomeActivity : Activity(), HomeView.Host {
         view.applySettings(shell, theme, systemDark(), prefs.tilt, prefs.oneTap, prefs.rows)
         view.depth3d = prefs.depth3d / 100f
         view.updateAvailable = prefs.latestSeen > Updater.currentVersion(this)
-        bgm.setVolume(prefs.musicVolume / 100f * 0.8f)
+        bgm.setVolume((if (inPlaza) plazaPrefs.musicVolume else prefs.musicVolume) / 100f * 0.8f)
+        plaza.applySettings(PlazaThemes.resolve(plazaPrefs.themeId), plazaPrefs.padColor == 1, plazaPrefs.rows, plazaPrefs.oneTap, plazaPrefs.crowd)
         sounds.enabled = prefs.sounds
         sounds.setOverrides(SfxPacks.resolve(this, theme, prefs.themeSfx))
+        val lightBars = if (inPlaza) plazaPrefs.padColor == 0 else shell.isLight
         window.insetsController?.setSystemBarsAppearance(
-            if (shell.isLight) WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS or WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS else 0,
+            if (lightBars) WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS or WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS else 0,
             WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS or WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
         )
-        if (isUp) startSensors()
+        if (isUp && !inPlaza) startSensors()
     }
+
+    /** Shows whichever launcher is chosen; [animate] cross-fades from the other one. */
+    private fun showMode(animate: Boolean) {
+        val p = inPlaza
+        val show: android.view.View = if (p) plaza else view
+        val hide: android.view.View = if (p) view else plaza
+        show.animate().cancel(); hide.animate().cancel()
+        show.visibility = android.view.View.VISIBLE
+        show.bringToFront()
+        if (animate) {
+            show.alpha = 0f; show.scaleX = 1.06f; show.scaleY = 1.06f
+            show.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(340L)
+                .withEndAction { hide.visibility = android.view.View.GONE; hide.scaleX = 1f; hide.scaleY = 1f }.start()
+            hide.animate().scaleX(0.94f).scaleY(0.94f).setDuration(340L).start()
+        } else {
+            show.alpha = 1f; show.scaleX = 1f; show.scaleY = 1f
+            hide.visibility = android.view.View.GONE
+        }
+        view.setRunning(isUp && !p)
+        plaza.setRunning(isUp && p)
+        if (p) { plaza.powerOn(); stopSensors() } else if (isUp) startSensors()
+    }
+
+    override fun switchMode() {
+        prefs.launcherMode = if (inPlaza) "clamshell" else "plaza"
+        if (inPlaza) plazaSounds.play(PlazaSfx.SWITCH) else sounds.play(Sfx.RETURN)
+        performHaptic()
+        applyPrefs()
+        showMode(true)
+        if (isUp) startMusic()
+    }
+
+    private fun performHaptic() { runCatching { stage.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM) } }
 
     private fun hideStatusBar() {
         window.insetsController?.let {
@@ -204,6 +267,11 @@ class HomeActivity : Activity(), HomeView.Host {
                 prefs.layout = slots
                 prefs.layoutInitialized = true
                 view.setApps(map, slots)
+                val pslots = SlotLayout.reconcile(plazaPrefs.layout, map, plazaPrefs.layoutInitialized)
+                plazaPrefs.layout = pslots
+                plazaPrefs.layoutInitialized = true
+                plaza.setApps(map, pslots)
+                plaza.setUsage(plazaPrefs.usage())
             }
         }
     }
@@ -218,28 +286,36 @@ class HomeActivity : Activity(), HomeView.Host {
 
     // ------------------------------------------------------------------ music
 
-    private fun otherAudioPlaying(): Boolean = runCatching {
-        val am = getSystemService(AudioManager::class.java)
-        am.activePlaybackConfigurations.any {
-            val u = it.audioAttributes.usage
-            u == AudioAttributes.USAGE_MEDIA || u == AudioAttributes.USAGE_VOICE_COMMUNICATION
-        } || am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION
-    }.getOrDefault(false)
+    private fun otherAudioPlaying(): Boolean = AudioCheck.othersPlaying(this, bgm.isPlaying)
 
     /** Apps often take a moment to let go of their audio after you leave them, so look again shortly. */
     private val musicRetry = Runnable { if (isUp) startMusic() }
+    private var mediaPlayers = -1
+    private val musicRetryLate = Runnable { if (isUp) startMusic() }
     private val playbackWatch = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<android.media.AudioPlaybackConfiguration>) {
             if (!isUp) return
+            // Without notification access we can't see who is playing; a new media player showing up
+            // while our music plays is the best hint, so step aside and look again once ours is quiet.
+            val n = configs.count { it.audioAttributes.usage == AudioAttributes.USAGE_MEDIA }
+            if (mediaPlayers in 0 until n && bgm.isPlaying && AudioCheck.sessionsPlaying(this@HomeActivity) == null) bgm.pause()
+            mediaPlayers = n
             main.removeCallbacks(musicRetry); main.postDelayed(musicRetry, 300)
+            main.removeCallbacks(musicRetryLate); main.postDelayed(musicRetryLate, 1500)
         }
     }
 
     private fun startMusic() {
         val am = getSystemService(AudioManager::class.java)
-        if (!prefs.music || am.ringerMode != AudioManager.RINGER_MODE_NORMAL || otherAudioPlaying()) { bgm.pause(); return }
-        bgm.setVolume(prefs.musicVolume / 100f * 0.8f)
-        bgm.play(MusicChoice.resolve(this, prefs.bgmChoice, theme)) { isUp }
+        val wanted = if (inPlaza) plazaPrefs.music else prefs.music
+        if (!wanted || am.ringerMode != AudioManager.RINGER_MODE_NORMAL || otherAudioPlaying()) { bgm.pause(); return }
+        if (inPlaza) {
+            bgm.setVolume(plazaPrefs.musicVolume / 100f * 0.8f)
+            bgm.play(PlazaMusic.resolve(this, plazaPrefs, plaza.theme)) { isUp }
+        } else {
+            bgm.setVolume(prefs.musicVolume / 100f * 0.8f)
+            bgm.play(MusicChoice.resolve(this, prefs.bgmChoice, theme)) { isUp }
+        }
     }
 
     // ------------------------------------------------------------------ updates
@@ -298,13 +374,17 @@ class HomeActivity : Activity(), HomeView.Host {
     override fun launchApp(app: AppEntry, bounds: Rect) {
         val cn = app.component ?: return
         try {
-            val opts = ActivityOptions.makeScaleUpAnimation(view, bounds.left, bounds.top, bounds.width(), bounds.height()).toBundle()
+            val from: android.view.View = if (inPlaza) plaza else view
+            val opts = ActivityOptions.makeScaleUpAnimation(from, bounds.left, bounds.top, bounds.width(), bounds.height()).toBundle()
             bgm.pause()
             if (cn.packageName == packageName) startActivity(Intent().setComponent(cn), opts)
             else launcherApps.startMainActivity(cn, app.user, bounds, opts)
+            plazaPrefs.recordLaunch(app.key)
+            plaza.setUsage(plazaPrefs.usage())
         } catch (t: Throwable) {
             Toast.makeText(this, "Couldn't open ${app.label}", Toast.LENGTH_SHORT).show()
             view.onReturn()
+            plaza.onReturn()
         }
     }
 
@@ -368,6 +448,11 @@ class HomeActivity : Activity(), HomeView.Host {
     override fun saveLayout(slots: List<String?>) { prefs.layout = slots }
 
     override fun saveRows(rows: Int) { prefs.rows = rows }
+
+    // Plaza
+    override fun openPlazaSettings() { startActivity(Intent(this, PlazaSettingsActivity::class.java)) }
+    override fun savePlazaLayout(slots: List<String?>) { plazaPrefs.layout = slots }
+    override fun plazaSfx(id: Int) = plazaSounds.play(id)
 
     override fun sfx(id: Int) = sounds.play(id)
 

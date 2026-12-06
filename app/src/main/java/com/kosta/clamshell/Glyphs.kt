@@ -50,6 +50,10 @@ object Glyphs {
     const val ERASER = 38
     const val UNDO = 39
     const val NOTES = 40
+    /** A TV with a tablet controller in front: "switch to the Plaza". */
+    const val TV = 41
+    /** Two stacked screens: "switch to Clamshell". */
+    const val CLAMSHELL = 42
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val hole = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -309,6 +313,24 @@ object Glyphs {
                 c.drawCircle(12f, 12f, 9f, stroke)
                 c.drawLine(12f, 12f, 12f, 7f, stroke)
                 c.drawLine(12f, 12f, 15.5f, 14f, stroke)
+            }
+            TV -> {
+                // the TV
+                stroke.strokeWidth = 1.9f
+                r.set(2.5f, 3f, 21.5f, 15f); c.drawRoundRect(r, 2f, 2f, stroke)
+                c.drawLine(9f, 18.2f, 15f, 18.2f, stroke)
+                c.drawLine(12f, 15f, 12f, 18f, stroke)
+                // the pad in front, cut out of the TV
+                r.set(6f, 11f, 18f, 21.5f); c.drawRoundRect(r, 2.6f, 2.6f, hole)
+                r.set(7f, 12f, 17f, 20.5f); c.drawRoundRect(r, 2.2f, 2.2f, fill)
+                r.set(9.4f, 13.6f, 14.6f, 18.4f); c.drawRoundRect(r, 0.8f, 0.8f, hole)
+            }
+            CLAMSHELL -> {
+                r.set(4.5f, 2.5f, 19.5f, 11f); c.drawRoundRect(r, 1.8f, 1.8f, fill)
+                r.set(6.3f, 4.2f, 17.7f, 9.3f); c.drawRoundRect(r, 0.6f, 0.6f, hole)
+                r.set(4.5f, 12.8f, 19.5f, 21.5f); c.drawRoundRect(r, 1.8f, 1.8f, fill)
+                r.set(7.5f, 14.4f, 16.5f, 19.8f); c.drawRoundRect(r, 0.6f, 0.6f, hole)
+                c.drawRect(5.5f, 11f, 18.5f, 12.8f, fill)
             }
         }
         c.restore()

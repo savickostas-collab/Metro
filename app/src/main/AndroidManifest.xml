@@ -84,6 +84,14 @@
         </activity>
 
         <activity
+            android:name=".PlazaSettingsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
+            android:exported="false"
+            android:label="Plaza settings"
+            android:screenOrientation="portrait"
+            android:theme="@style/Settings" />
+
+        <activity
             android:name=".LockActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale"
             android:excludeFromRecents="true"

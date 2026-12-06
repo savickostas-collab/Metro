@@ -17,7 +17,12 @@ import java.util.Date
 import java.util.Locale
 
 /** Clock, battery and network state for the status bar and hinge lights. */
-class StatusSource(private val ctx: Context, private val target: ConsoleView) {
+/** Anything that shows the clock, battery and network (the console screens, the Plaza). */
+interface StatusTarget {
+    fun setStatus(time: String, dShort: String, dLong: String, batt: Int, chg: Boolean, netKind: Int, level: Int)
+}
+
+class StatusSource(private val ctx: Context, private val target: StatusTarget) {
     private val main = Handler(Looper.getMainLooper())
     private var battery = 100
     private var charging = false
