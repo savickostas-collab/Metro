@@ -35,8 +35,8 @@ import kotlin.random.Random
 /**
  * The Plaza: a second, completely separate launcher inside Clamshell.
  *
- * The phone becomes a TV with a tablet controller in front of it. On the TV, little pals hang
- * around a sunny square in groups, each group gathered under an app you use a lot. On the pad,
+ * The phone becomes a TV with a tablet controller in front of it. On the TV, the apps you use
+ * most float over little stands around a sunny square, and people hang around each one. On the pad,
  * your apps sit in big framed tiles on swipeable pages. Pick an app on either screen, and it
  * floats up over the fountain on the TV; tap again to open it.
  */
@@ -109,6 +109,7 @@ class PlazaView(context: Context, private val host: Host) : View(context), Statu
     private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val tmp = RectF(); private val tmp2 = RectF()
+    private val tileR = RectF()
     private val path = Path()
 
     // ---------------------------------------------------------------- settings
@@ -122,11 +123,11 @@ class PlazaView(context: Context, private val host: Host) : View(context), Statu
     fun applySettings(theme: PlazaTheme, padDark: Boolean, rows: Int, oneTap: Boolean, crowd: Int) {
         val look = theme !== this.theme || padDark != this.padDark
         val grid = rows != this.rows
-        val people = crowd != this.crowd
         this.theme = theme; this.padDark = padDark; this.rows = rows.coerceIn(MIN_ROWS, MAX_ROWS)
-        this.oneTap = oneTap; this.crowd = crowd
-        if (width > 0 && (look || grid)) layoutAll()
+        this.oneTap = oneTap
+        val people = crowd != this.crowd; this.crowd = crowd
         if (people) rebuildSpots()
+        if (width > 0 && (look || grid)) layoutAll()
         invalidate()
     }
 
@@ -250,7 +251,7 @@ class PlazaView(context: Context, private val host: Host) : View(context), Statu
 
     private fun wx(u: Float, v: Float) = plazaCx + u * plazaRx * (0.74f + 0.26f * v)
     private fun wy(v: Float) = plazaCy - plazaRy + v * 2f * plazaRy * 0.94f
-    private fun wscale(v: Float) = 0.62f + 0.58f * v
+    private fun wscale(v: Float) = 0.70f + 0.42f * v
 
     // ---------------------------------------------------------------- backgrounds
 
@@ -311,31 +312,118 @@ class PlazaView(context: Context, private val host: Host) : View(context), Statu
             q.color = Style.alpha(Color.WHITE, if (t.night) 0.05f else 0.12f); c.drawCircle(x - r * 0.3f, y - r * 0.7f, r * 0.45f, q)
         }
 
-        // the lawn
-        q.color = Color.BLACK; q.shader = LinearGradient(0f, hz + dp(12f), 0f, h.toFloat(), t.grass, t.grassDark, Shader.TileMode.CLAMP)
-        c.drawRect(0f, hz + dp(12f), w.toFloat(), h.toFloat(), q); q.shader = null
-
-        // the paved square: an oval of rings with a soft edge
-        val cx = plazaCx - tv.left; val cy = plazaCy - tv.top
-        tmp.set(cx - plazaRx - dp(6f), cy - plazaRy - dp(3f), cx + plazaRx + dp(6f), cy + plazaRy + dp(5f))
-        q.color = Style.alpha(Color.BLACK, 0.12f); c.drawOval(tmp, q)
-        tmp.set(cx - plazaRx, cy - plazaRy, cx + plazaRx, cy + plazaRy)
-        q.color = Color.BLACK; q.shader = LinearGradient(0f, tmp.top, 0f, tmp.bottom, t.paveB, t.paveA, Shader.TileMode.CLAMP)
-        c.drawOval(tmp, q); q.shader = null
-        q.style = Paint.Style.STROKE; q.strokeWidth = dp(1.2f); q.color = t.paveLine
-        for (k in 1..5) {
-            val f = k / 6f
-            tmp2.set(cx - plazaRx * f, cy - plazaRy * f, cx + plazaRx * f, cy + plazaRy * f)
-            c.drawOval(tmp2, q)
+        // the lawn, with mowing stripes that get wider toward you
+        val lawnTop = hz + dp(12f)
+        q.color = Color.BLACK; q.shader = LinearGradient(0f, lawnTop, 0f, h.toFloat(), t.grass, t.grassDark, Shader.TileMode.CLAMP)
+        c.drawRect(0f, lawnTop, w.toFloat(), h.toFloat(), q); q.shader = null
+        val bands = 9
+        for (k in 0 until bands step 2) {
+            val y0 = lawnTop + (h - lawnTop) * Math.pow(k / bands.toDouble(), 1.5).toFloat()
+            val y1 = lawnTop + (h - lawnTop) * Math.pow((k + 1) / bands.toDouble(), 1.5).toFloat()
+            q.color = Style.alpha(Color.WHITE, if (t.night) 0.03f else 0.07f); c.drawRect(0f, y0, w.toFloat(), y1, q)
         }
-        for (k in 0 until 16) {
-            val a = k * PI.toFloat() * 2f / 16f
-            c.drawLine(cx + cos(a) * plazaRx * 1f / 6f, cy + sin(a) * plazaRy * 1f / 6f, cx + cos(a) * plazaRx, cy + sin(a) * plazaRy, q)
+
+        val cx = plazaCx - tv.left; val cy = plazaCy - tv.top
+        val stone = t.paveA
+        val curb = Style.mix(t.paveB, Color.BLACK, if (t.night) 0.25f else 0.16f)
+        val mosaic = when (t.id) {
+            "night" -> 0xFF7F92CC.toInt(); "snow" -> 0xFF9FB8D8.toInt(); "dusk" -> 0xFFD98C6A.toInt(); else -> 0xFFE0A36F.toInt()
+        }
+
+        // soft shadow + raised curb around the square
+        tmp.set(cx - plazaRx - dp(9f), cy - plazaRy - dp(4f), cx + plazaRx + dp(9f), cy + plazaRy + dp(9f))
+        q.color = Style.alpha(Color.BLACK, 0.14f); c.drawOval(tmp, q)
+        tmp.set(cx - plazaRx - dp(5f), cy - plazaRy - dp(2.5f), cx + plazaRx + dp(5f), cy + plazaRy + dp(5f))
+        q.color = curb; c.drawOval(tmp, q)
+        tmp.set(cx - plazaRx - dp(5f), cy - plazaRy - dp(3.5f), cx + plazaRx + dp(5f), cy + plazaRy + dp(2.5f))
+        q.color = Style.mix(t.paveB, Color.WHITE, 0.25f); c.drawOval(tmp, q)
+
+        // paving: rings of stone in two tones, each ring laid as staggered blocks
+        val rings = 7
+        for (k in rings downTo 1) {
+            val f = k / rings.toFloat()
+            tmp.set(cx - plazaRx * f, cy - plazaRy * f, cx + plazaRx * f, cy + plazaRy * f)
+            q.color = Color.BLACK
+            val base = when {
+                k == 2 -> mosaic
+                k % 2 == 0 -> Style.mix(stone, t.paveB, 0.85f)
+                else -> stone
+            }
+            q.shader = LinearGradient(0f, tmp.top, 0f, tmp.bottom, Style.mix(base, t.paveB, 0.35f), base, Shader.TileMode.CLAMP)
+            c.drawOval(tmp, q); q.shader = null
+        }
+        q.style = Paint.Style.STROKE; q.strokeWidth = dp(1f); q.color = t.paveLine
+        for (k in 1..rings) {
+            val f = k / rings.toFloat()
+            tmp.set(cx - plazaRx * f, cy - plazaRy * f, cx + plazaRx * f, cy + plazaRy * f); c.drawOval(tmp, q)
+        }
+        // block joints between the rings (more blocks in the outer rings, every other ring offset)
+        for (k in 1 until rings) {
+            val f0 = k / rings.toFloat(); val f1 = (k + 1) / rings.toFloat()
+            val n = 10 + k * 6
+            val off = if (k % 2 == 0) 0.5f else 0f
+            for (j in 0 until n) {
+                val a = (j + off) * 2f * PI.toFloat() / n
+                c.drawLine(cx + cos(a) * plazaRx * f0, cy + sin(a) * plazaRy * f0, cx + cos(a) * plazaRx * f1, cy + sin(a) * plazaRy * f1, q)
+            }
         }
         q.style = Paint.Style.FILL
-        // light from above, darker toward the front edge
-        q.color = Color.BLACK; q.shader = RadialGradient(cx, cy - plazaRy * 0.4f, plazaRx, Style.alpha(Color.WHITE, if (t.night) 0.06f else 0.22f), 0x00FFFFFF, Shader.TileMode.CLAMP)
+        // light from above, a little shade toward the front edge
+        q.color = Color.BLACK; q.shader = RadialGradient(cx, cy - plazaRy * 0.5f, plazaRx * 1.1f,
+            intArrayOf(Style.alpha(Color.WHITE, if (t.night) 0.08f else 0.26f), 0x00FFFFFF, Style.alpha(Color.BLACK, 0.08f)), floatArrayOf(0f, 0.7f, 1f), Shader.TileMode.CLAMP)
         tmp.set(cx - plazaRx, cy - plazaRy, cx + plazaRx, cy + plazaRy); c.drawOval(tmp, q); q.shader = null
+
+        // flower beds hugging the front of the square
+        val fr = Random(17)
+        val petals = intArrayOf(0xFFFF6B8B.toInt(), 0xFFFFD23F.toInt(), 0xFFFFFFFF.toInt(), 0xFFB388FF.toInt(), 0xFFFF9F43.toInt())
+        for (i in 0 until 16) {
+            val ang = (8f + i * 10.8f) * PI.toFloat() / 180f
+            val bx = cx + cos(ang) * (plazaRx + dp(14f)); val by = cy + sin(ang) * (plazaRy + dp(10f))
+            if (by > h + dp(10f) || bx < -dp(20f) || bx > w + dp(20f)) continue
+            val br = dp(11f + fr.nextFloat() * 5f)
+            q.color = Style.mix(t.grassDark, Color.BLACK, 0.15f); c.drawCircle(bx, by, br, q)
+            q.color = Style.mix(t.grass, t.grassDark, 0.4f); c.drawCircle(bx - br * 0.2f, by - br * 0.25f, br * 0.8f, q)
+            if (t.id == "snow") { q.color = 0xF2FFFFFF.toInt(); c.drawCircle(bx - br * 0.15f, by - br * 0.45f, br * 0.6f, q); continue }
+            val col = petals[fr.nextInt(petals.size)]
+            for (k in 0 until 5) {
+                val px = bx + (fr.nextFloat() - 0.5f) * br * 1.4f; val py = by + (fr.nextFloat() - 0.6f) * br * 1.1f
+                q.color = col; c.drawCircle(px, py, dp(2.4f), q)
+                q.color = 0xFFFFF3B0.toInt(); c.drawCircle(px, py, dp(0.9f), q)
+            }
+        }
+
+        // benches at the back of the square
+        for (u in floatArrayOf(-0.32f, 0.32f)) {
+            val bx = wx(u, 0.02f) - tv.left; val by = wy(0.02f) - tv.top
+            val s = wscale(0.02f)
+            val wood = if (t.night) 0xFF6B5A55.toInt() else 0xFFB9774A.toInt()
+            q.color = Style.alpha(Color.BLACK, 0.15f); tmp.set(bx - dp(17f) * s, by - dp(2f) * s, bx + dp(17f) * s, by + dp(2.5f) * s); c.drawOval(tmp, q)
+            q.color = 0xFF4E545C.toInt()
+            c.drawRect(bx - dp(13f) * s, by - dp(8f) * s, bx - dp(11f) * s, by, q); c.drawRect(bx + dp(11f) * s, by - dp(8f) * s, bx + dp(13f) * s, by, q)
+            q.color = wood
+            tmp.set(bx - dp(16f) * s, by - dp(10f) * s, bx + dp(16f) * s, by - dp(7f) * s); c.drawRoundRect(tmp, dp(1f), dp(1f), q)
+            tmp.set(bx - dp(16f) * s, by - dp(19f) * s, bx + dp(16f) * s, by - dp(15.5f) * s); c.drawRoundRect(tmp, dp(1f), dp(1f), q)
+            tmp.set(bx - dp(16f) * s, by - dp(14f) * s, bx + dp(16f) * s, by - dp(11.5f) * s); c.drawRoundRect(tmp, dp(1f), dp(1f), q)
+        }
+
+        // big bushes in the front corners frame the picture
+        for (side in intArrayOf(-1, 1)) {
+            val bx = if (side < 0) dp(4f) else w - dp(4f)
+            val by = h + dp(6f)
+            val dark = Style.mix(t.grassDark, Color.BLACK, 0.25f)
+            q.color = dark
+            c.drawCircle(bx, by, dp(48f), q); c.drawCircle(bx - side * dp(40f), by + dp(8f), dp(30f), q); c.drawCircle(bx, by - dp(36f), dp(28f), q)
+            q.color = Style.mix(t.grassDark, t.grass, 0.4f)
+            c.drawCircle(bx - side * dp(6f), by - dp(6f), dp(40f), q); c.drawCircle(bx - side * dp(4f), by - dp(38f), dp(22f), q)
+            q.color = Style.alpha(Color.WHITE, if (t.night) 0.05f else 0.13f)
+            c.drawCircle(bx - side * dp(16f), by - dp(30f), dp(14f), q); c.drawCircle(bx - side * dp(30f), by - dp(10f), dp(10f), q)
+            if (t.id == "snow") { q.color = 0xF2FFFFFF.toInt(); c.drawCircle(bx - side * dp(4f), by - dp(44f), dp(16f), q); c.drawCircle(bx - side * dp(24f), by - dp(24f), dp(14f), q) }
+            else {
+                val bc = if (t.night) 0xFFB7C6FF.toInt() else 0xFFFF6B6B.toInt()
+                val r = Random(if (side < 0) 3 else 4)
+                for (k in 0 until 7) { q.color = bc; c.drawCircle(bx - side * (dp(8f) + r.nextFloat() * dp(40f)), by - dp(8f) - r.nextFloat() * dp(44f), dp(2.2f), q) }
+            }
+        }
 
         // lamp posts on the square's edge
         for (u in floatArrayOf(-0.92f, 0.92f)) {
@@ -414,11 +502,15 @@ class PlazaView(context: Context, private val host: Host) : View(context), Statu
         q.strokeWidth = dp(1.5f)
         var x = padScreen.left - padScreen.height()
         while (x < padScreen.right) { c.drawLine(x, padScreen.bottom, x + padScreen.height(), padScreen.top, q); x += dp(9f) }
-        // tray + bottom bar bands
-        q.color = if (scrDark) 0x33000000 else 0x99FFFFFF.toInt(); c.drawRect(tray, q)
-        q.color = if (scrDark) 0x1FFFFFFF else 0x14000000; c.drawRect(tray.left, tray.bottom - dp(1f), tray.right, tray.bottom, q)
-        q.color = if (scrDark) 0x33000000 else 0x99FFFFFF.toInt(); c.drawRect(bar, q)
-        q.color = if (scrDark) 0x1FFFFFFF else 0x14000000; c.drawRect(bar.left, bar.top, bar.right, bar.top + dp(1f), q)
+        // tray + bottom bar: glassy bands with a bright top edge
+        for (band in arrayOf(tray, bar)) {
+            q.color = Color.BLACK
+            q.shader = if (scrDark) LinearGradient(0f, band.top, 0f, band.bottom, 0x40FFFFFF, 0x0AFFFFFF, Shader.TileMode.CLAMP)
+                       else LinearGradient(0f, band.top, 0f, band.bottom, 0xF2FFFFFF.toInt(), 0xCCEDF1F5.toInt(), Shader.TileMode.CLAMP)
+            c.drawRect(band, q); q.shader = null
+            q.color = if (scrDark) 0x33FFFFFF else 0xFFFFFFFF.toInt(); c.drawRect(band.left, band.top, band.right, band.top + dp(1f), q)
+            q.color = if (scrDark) 0x66000000 else 0x24203040; c.drawRect(band.left, band.bottom - dp(1f), band.right, band.bottom, q)
+        }
         c.restore()
 
         padBg?.recycle(); padBg = bmp
@@ -467,6 +559,8 @@ class PlazaView(context: Context, private val host: Host) : View(context), Statu
                 val pal = prev?.also { it.spot = si } ?: Pal(PalLook(s.seed * 31 + j * 977), si,
                     s.u + (rnd.nextFloat() - 0.5f) * 0.3f, (s.v + (rnd.nextFloat() - 0.5f) * 0.2f).coerceIn(0.05f, 0.98f)).also {
                     it.bornAt = now + j * 120L + si * 90L; it.wait = rnd.nextFloat() * 2f; it.facing = if (rnd.nextBoolean()) 1f else -1f
+                    val ang = (j + 0.5f) / crowd * 2f * PI.toFloat() + si
+                    val (nu, nv) = keepOnSquare(s.u + cos(ang) * 0.15f, s.v + sin(ang) * 0.09f); it.u = nu; it.v = nv; it.tu = nu; it.tv = nv
                 }
                 pals.add(pal)
             }
@@ -520,7 +614,10 @@ class PlazaView(context: Context, private val host: Host) : View(context), Statu
                         roam < 0.14f -> FOUNTAIN_U + (rnd.nextFloat() - 0.5f) * 0.6f to FOUNTAIN_V + 0.18f
                         else -> s.u to s.v
                     }
-                    val (nu, nv) = keepOnSquare(bu + (rnd.nextFloat() - 0.5f) * 0.36f, bv + (rnd.nextFloat() - 0.5f) * 0.22f)
+                    // stand around the app's stand, not inside it
+                    val ang = rnd.nextFloat() * 2f * PI.toFloat()
+                    val rad = 0.11f + rnd.nextFloat() * 0.12f
+                    val (nu, nv) = keepOnSquare(bu + cos(ang) * rad, bv + sin(ang) * rad * 0.55f)
                     pal.tu = nu; pal.tv = nv; pal.walking = true
                 }
             }
@@ -742,123 +839,287 @@ class PlazaView(context: Context, private val host: Host) : View(context), Statu
     private val depthItems = ArrayList<DepthItem>()
     private val spotRect = HashMap<Int, RectF>()
 
+
     private fun drawSpotIcon(c: Canvas, now: Long, t: Float, i: Int) {
         val s = spots[i]
         val app = apps[s.key] ?: return
         val sc = wscale(s.v)
         val x = wx(s.u, s.v); val ground = wy(s.v)
-        val size = dp(38f) * sc
-        val bob = sin(t * 2f + i) * dp(2.5f) * sc
-        val y = ground - dp(54f) * sc + bob
-        val born = ((now - s.bornAt) / 400f).coerceIn(0f, 1f)
+        val born = ((now - s.bornAt) / 450f).coerceIn(0f, 1f)
+        if (born <= 0f) return
         val chosen = s.key == selectedKey
-        val pop = if (chosen) 1f + 0.12f * easeOutBack(((now - selectAt) / 350f).coerceIn(0f, 1f)) else 1f
-        val k = easeOutBack(born) * pop
-        if (k <= 0.01f) return
-        // shadow on the ground
-        p.color = Style.alpha(Color.BLACK, 0.16f); tmp.set(x - size * 0.4f, ground - dp(3f) * sc, x + size * 0.4f, ground + dp(3f) * sc); c.drawOval(tmp, p)
-        c.save(); c.scale(k, k, x, y)
+        val lift = if (chosen) easeOutBack(((now - selectAt) / 380f).coerceIn(0f, 1f)) else 0f
+
+        // the stand: a short round plinth
+        val pw = dp(22f) * sc; val ph = dp(9f) * sc; val pe = dp(6f) * sc
+        p.style = Paint.Style.FILL; p.shader = null
+        p.color = Style.alpha(Color.BLACK, 0.18f); tmp.set(x - pw * 1.25f, ground - pe * 0.5f, x + pw * 1.25f, ground + pe * 1.1f); c.drawOval(tmp, p)
+        val stone = if (theme.night) 0xFF8C9AB8.toInt() else 0xFFF4F1EA.toInt()
+        p.color = Color.BLACK; p.shader = LinearGradient(x - pw, 0f, x + pw, 0f,
+            intArrayOf(Style.mix(stone, Color.BLACK, 0.12f), stone, Style.mix(stone, Color.BLACK, 0.22f)), floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP)
+        c.drawRect(x - pw, ground - ph, x + pw, ground, p)
+        tmp.set(x - pw, ground - pe / 2, x + pw, ground + pe / 2); c.drawOval(tmp, p); p.shader = null
+        tmp.set(x - pw, ground - ph - pe / 2, x + pw, ground - ph + pe / 2)
+        p.color = Style.mix(stone, Color.WHITE, 0.4f); c.drawOval(tmp, p)
+        // a ring of light on top of the stand
+        val glow = if (chosen) 0.9f else 0.35f + 0.15f * sin(t * 2f + i)
+        p.style = Paint.Style.STROKE; p.strokeWidth = dp(1.6f) * sc; p.color = Style.alpha(accent, glow)
+        tmp.inset(dp(3f) * sc, dp(1f) * sc); c.drawOval(tmp, p); p.style = Paint.Style.FILL
+
+        // the floating tile
+        val size = dp(40f) * sc * (1f + 0.12f * lift)
+        val bob = sin(t * 1.8f + i * 1.3f) * dp(2.5f) * sc
+        val y = ground - ph - dp(30f) * sc - lift * dp(10f) * sc + bob
+        val k = easeOutBack(born)
         val r = RectF(x - size / 2, y - size / 2, x + size / 2, y + size / 2)
-        val hit = (size / 2 + dp(6f)) * k
-        spotRect.getOrPut(i) { RectF() }.set(x - hit, y - hit, x + hit, y + hit)
-        // a little bubble with a tail
-        val pad = dp(4f) * sc
-        tmp.set(r); tmp.inset(-pad, -pad)
-        p.color = Style.alpha(Color.BLACK, 0.18f); tmp2.set(tmp); tmp2.offset(0f, dp(2f)); c.drawRoundRect(tmp2, size * 0.3f, size * 0.3f, p)
-        p.color = if (chosen) accent else Color.WHITE
-        c.drawRoundRect(tmp, size * 0.3f, size * 0.3f, p)
-        path.reset(); path.moveTo(x - dp(5f) * sc, tmp.bottom - dp(1f)); path.lineTo(x, tmp.bottom + dp(6f) * sc); path.lineTo(x + dp(5f) * sc, tmp.bottom - dp(1f)); path.close()
-        c.drawPath(path, p)
-        c.drawBitmap(app.icon, null, r, bmpPaint)
+        val hit = (size / 2 + dp(8f)) * k
+        spotRect.getOrPut(i) { RectF() }.set(x - hit, y - hit, x + hit, ground + dp(4f))
+        // beam from the stand up to the tile
+        p.color = Color.BLACK; p.shader = LinearGradient(0f, r.bottom, 0f, ground - ph, Style.alpha(accent, 0f), Style.alpha(accent, if (chosen) 0.4f else 0.16f), Shader.TileMode.CLAMP)
+        path.reset(); path.moveTo(x - size * 0.3f, r.bottom); path.lineTo(x + size * 0.3f, r.bottom); path.lineTo(x + pw * 0.7f, ground - ph); path.lineTo(x - pw * 0.7f, ground - ph); path.close()
+        c.drawPath(path, p); p.shader = null
+        c.save(); c.scale(k, k, x, y)
+        drawTile(c, app, r, 1f, chosen, now)
         c.restore()
     }
 
+    // ---------------------------------------------------------------- people
+
+    private val limb = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val headOval = RectF()
+
+    private fun ink(col: Int) = Style.mix(col, 0xFF1A1420.toInt(), 0.55f)
+
+    /** A limb: an outlined round-capped stroke. */
+    private fun drawLimb(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, w: Float, col: Int, edge: Float) {
+        limb.color = ink(col); limb.strokeWidth = w + edge * 2; c.drawLine(x0, y0, x1, y1, limb)
+        limb.color = col; limb.strokeWidth = w; c.drawLine(x0, y0, x1, y1, limb)
+    }
+
+    private fun outlined(c: Canvas, draw: (Paint) -> Unit, col: Int, edge: Float, shade: Shader? = null) {
+        p.style = Paint.Style.FILL
+        if (shade != null) { p.color = Color.BLACK; p.shader = shade } else p.color = col
+        draw(p); p.shader = null
+        line.color = ink(col); line.strokeWidth = edge; draw(line)
+    }
+
+    /**
+     * One person: big friendly head, simple body, clean outlines. Built from a [PalLook] so each
+     * app's group always has the same faces. Turns 3/4 toward where they're walking.
+     */
     private fun drawPal(c: Canvas, now: Long, t: Float, pal: Pal) {
         val sc = wscale(pal.v)
-        val x = wx(pal.u, pal.v); val ground = wy(pal.v)
         val look = pal.look
-        val h = dp(30f) * sc * look.height
-        val w = dp(15f) * sc * look.width
+        val u = dp(1f) * sc * look.height
+        val x = wx(pal.u, pal.v); val ground = wy(pal.v)
         val born = easeOutBack(((now - pal.bornAt) / 380f).coerceIn(0f, 1f))
         if (born <= 0.01f) return
         val hopT = (now - pal.hopAt) / 520f
-        val hop = if (hopT in 0f..1f) sin(hopT * PI.toFloat()) * dp(12f) * sc else 0f
-        val walkBob = if (pal.walking) abs(sin(pal.phase)) * dp(2.2f) * sc else sin(t * 2.4f + pal.look.height * 9f) * dp(0.6f) * sc
-        val by = ground - hop - walkBob
+        val hop = if (hopT in 0f..1f) sin(hopT * PI.toFloat()) * 11f * u else 0f
+        val step = if (pal.walking) sin(pal.phase) else 0f
+        val bounce = if (pal.walking) abs(cos(pal.phase)) * 1.4f * u else sin(t * 2.2f + look.height * 9f) * 0.35f * u
+        val gy = ground - hop - bounce
+        val f = pal.facing
+        val edge = max(0.75f * u, 1f)
+        val bw = look.width
 
-        // shadow
+        // shadow on the ground
         p.style = Paint.Style.FILL; p.shader = null
-        p.color = Style.alpha(Color.BLACK, 0.2f * (1f - hop / (dp(30f) * sc)))
-        tmp.set(x - w * 0.62f, ground - dp(2.2f) * sc, x + w * 0.62f, ground + dp(2.2f) * sc); c.drawOval(tmp, p)
+        p.color = Style.alpha(Color.BLACK, 0.22f * (1f - (hop / (14f * u)).coerceIn(0f, 0.7f)))
+        tmp.set(x - 8f * u, ground - 2f * u, x + 8f * u, ground + 2.2f * u); c.drawOval(tmp, p)
 
         c.save(); c.scale(born, born, x, ground)
-        // feet
-        val step = if (pal.walking) sin(pal.phase) * w * 0.22f else 0f
-        p.color = 0xFF3A3F47.toInt()
-        tmp.set(x - w * 0.42f + step, by - dp(3.2f) * sc, x - w * 0.04f + step, by + dp(0.6f) * sc); c.drawRoundRect(tmp, dp(2f), dp(2f), p)
-        tmp.set(x + w * 0.04f - step, by - dp(3.2f) * sc, x + w * 0.42f - step, by + dp(0.6f) * sc); c.drawRoundRect(tmp, dp(2f), dp(2f), p)
-        // body
-        val bodyTop = by - h * 0.62f
-        tmp.set(x - w / 2, bodyTop, x + w / 2, by - dp(2.4f) * sc)
-        p.color = Color.BLACK; p.shader = LinearGradient(0f, tmp.top, 0f, tmp.bottom, Style.mix(look.shirt, Color.WHITE, 0.18f), Style.mix(look.shirt, Color.BLACK, 0.12f), Shader.TileMode.CLAMP)
-        c.drawRoundRect(tmp, w * 0.45f, w * 0.45f, p); p.shader = null
-        // arms (swing while walking, wave when picked)
-        val chosen = spots.getOrNull(pal.spot)?.key == selectedKey && selectedKey != null
-        val swing = if (pal.walking) sin(pal.phase) * w * 0.18f else 0f
-        p.color = Style.mix(look.shirt, Color.BLACK, 0.08f)
-        c.drawCircle(x - w * 0.55f, bodyTop + h * 0.26f + swing, w * 0.17f, p)
-        val wave = if (chosen) -h * 0.32f + sin(t * 14f) * w * 0.1f else -swing
-        c.drawCircle(x + w * 0.55f, bodyTop + h * 0.26f + wave, w * 0.17f, p)
-        // head
-        val hr = w * 0.62f
-        val hx = x; val hy = bodyTop - hr * 0.72f
-        p.color = look.skin; c.drawCircle(hx, hy, hr, p)
-        // hair
-        p.color = look.hair
-        when (look.hairStyle) {
-            0 -> { tmp.set(hx - hr, hy - hr * 1.05f, hx + hr, hy + hr * 0.2f); c.drawArc(tmp, 180f, 180f, true, p) }
-            1 -> { tmp.set(hx - hr * 1.05f, hy - hr * 1.1f, hx + hr * 1.05f, hy + hr * 0.4f); c.drawArc(tmp, 170f, 200f, true, p) }
-            2 -> { tmp.set(hx - hr, hy - hr * 1.05f, hx + hr, hy + hr * 0.1f); c.drawArc(tmp, 180f, 180f, true, p); c.drawCircle(hx, hy - hr * 1.05f, hr * 0.38f, p) }
-            3 -> {
-                path.reset(); path.moveTo(hx - hr, hy - hr * 0.1f)
-                for (k in 0..3) { val a = hx - hr + k * hr * 0.5f; path.lineTo(a + hr * 0.25f, hy - hr * 1.35f); path.lineTo(a + hr * 0.5f, hy - hr * 0.55f) }
-                path.lineTo(hx + hr, hy - hr * 0.1f); path.close(); c.drawPath(path, p)
-            }
-            else -> {
-                // a cap in the shirt colour
-                p.color = Style.mix(look.shirt, Color.BLACK, 0.15f)
-                tmp.set(hx - hr, hy - hr * 1.05f, hx + hr, hy + hr * 0.15f); c.drawArc(tmp, 180f, 180f, true, p)
-                tmp.set(hx + pal.facing * hr * 0.1f - hr * 0.2f, hy - hr * 0.32f, hx + pal.facing * hr * 1.35f, hy - hr * 0.08f)
-                if (pal.facing < 0) tmp.set(hx - hr * 1.35f, hy - hr * 0.32f, hx + hr * 0.2f, hy - hr * 0.08f)
-                c.drawRoundRect(tmp, hr * 0.12f, hr * 0.12f, p)
-            }
+
+        val hipY = gy - 12.5f * u
+        val shoulderY = gy - 24.5f * u
+        val headY = gy - 33.5f * u
+        val chosen = selectedKey != null && spots.getOrNull(pal.spot)?.key == selectedKey
+
+        // long hair falls behind the body
+        if (look.hairStyle == 3) {
+            outlined(c, { pp -> tmp.set(x - 8.6f * u, headY - 6f * u, x + 8.6f * u, shoulderY + 3.5f * u); c.drawRoundRect(tmp, 6f * u, 6f * u, pp) }, look.hair, edge)
         }
-        // face: eyes look where they're going
-        val ex = hx + pal.facing * hr * 0.18f
-        val blink = ((now / 3200L + pal.look.hashCode()) % 7L == 0L) && (now % 3200L) < 140L
-        p.color = 0xFF2A2A30.toInt()
-        if (blink) {
-            c.drawRect(ex - hr * 0.42f, hy + hr * 0.05f, ex - hr * 0.18f, hy + hr * 0.13f, p)
-            c.drawRect(ex + hr * 0.18f, hy + hr * 0.05f, ex + hr * 0.42f, hy + hr * 0.13f, p)
-        } else {
-            tmp.set(ex - hr * 0.38f, hy - hr * 0.1f, ex - hr * 0.2f, hy + hr * 0.26f); c.drawOval(tmp, p)
-            tmp.set(ex + hr * 0.2f, hy - hr * 0.1f, ex + hr * 0.38f, hy + hr * 0.26f); c.drawOval(tmp, p)
+
+        // legs and shoes
+        val legW = 4.4f * u
+        for (side in intArrayOf(-1, 1)) {
+            val swing = step * 3.2f * u * side
+            val hx = x + side * 2.5f * u * bw
+            val fx = hx + swing
+            drawLimb(c, hx, hipY, fx, gy - 2.4f * u, legW, look.pants, edge)
+            outlined(c, { pp -> tmp.set(fx - 3f * u + f * 0.9f * u, gy - 3.6f * u, fx + 3f * u + f * 0.9f * u, gy + 0.2f * u); c.drawRoundRect(tmp, 1.8f * u, 1.8f * u, pp) }, look.shoes, edge)
+        }
+
+        // torso: shoulders a bit wider than the hips
+        path.reset()
+        val sw = 6.8f * u * bw; val hw = 5.6f * u * bw
+        path.moveTo(x - sw + 1.5f * u, shoulderY)
+        path.lineTo(x + sw - 1.5f * u, shoulderY)
+        path.quadTo(x + sw, shoulderY, x + sw, shoulderY + 2f * u)
+        path.lineTo(x + hw, hipY + 1.2f * u)
+        path.quadTo(x + hw, hipY + 2.2f * u, x + hw - 1.5f * u, hipY + 2.2f * u)
+        path.lineTo(x - hw + 1.5f * u, hipY + 2.2f * u)
+        path.quadTo(x - hw, hipY + 2.2f * u, x - hw, hipY + 1.2f * u)
+        path.lineTo(x - sw, shoulderY + 2f * u)
+        path.quadTo(x - sw, shoulderY, x - sw + 1.5f * u, shoulderY)
+        path.close()
+        val shirtShade = LinearGradient(x - sw, 0f, x + sw, 0f,
+            intArrayOf(Style.mix(look.shirt, Color.WHITE, 0.22f), look.shirt, Style.mix(look.shirt, Color.BLACK, 0.18f)),
+            floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+        outlined(c, { pp -> c.drawPath(path, pp) }, look.shirt, edge, shirtShade)
+        // collar
+        p.color = look.skin
+        tmp.set(x - 2.2f * u, shoulderY - 0.4f * u, x + 2.2f * u, shoulderY + 1.8f * u); c.drawOval(tmp, p)
+
+        // arms: swing while walking; the right one waves when their app is picked
+        val armW = 3.4f * u
+        for (side in intArrayOf(-1, 1)) {
+            val sx = x + side * (sw - 0.6f * u)
+            val sy = shoulderY + 1.6f * u
+            val (hx, hy) = if (chosen && side == 1) {
+                (x + 9.5f * u + sin(t * 14f) * 1.2f * u) to (headY - 4f * u)
+            } else (sx + side * 1.4f * u - step * 2.6f * u * side) to (hipY + 0.5f * u)
+            drawLimb(c, sx, sy, (sx + hx) / 2f, (sy + hy) / 2f, armW, look.shirt, edge)
+            drawLimb(c, (sx + hx) / 2f, (sy + hy) / 2f, hx, hy, armW * 0.85f, look.skin, edge)
+            outlined(c, { pp -> c.drawCircle(hx, hy, 1.9f * u, pp) }, look.skin, edge)
+        }
+
+        // head
+        val hrx = 8.2f * u; val hry = 8.6f * u
+        headOval.set(x - hrx, headY - hry, x + hrx, headY + hry)
+        // a bob sits behind the head, down to the chin
+        if (look.hairStyle == 2) {
+            val hs = RadialGradient(x - 2f * u, headY - hry, hrx * 1.8f, Style.mix(look.hair, Color.WHITE, 0.18f), Style.mix(look.hair, Color.BLACK, 0.2f), Shader.TileMode.CLAMP)
+            outlined(c, { pp -> tmp.set(x - hrx - 1.8f * u, headY - hry - 1.2f * u, x + hrx + 1.8f * u, headY + 6.5f * u); c.drawRoundRect(tmp, 6.5f * u, 6.5f * u, pp) }, look.hair, edge, hs)
+        }
+        // ears (hidden under longer hair)
+        if (look.hairStyle != 2 && look.hairStyle != 3) for (side in intArrayOf(-1, 1)) {
+            val ex = x + side * hrx * 0.96f - f * 0.8f * u
+            outlined(c, { pp -> c.drawCircle(ex, headY + 1.2f * u, 2f * u, pp) }, look.skin, edge)
+        }
+        val skinShade = RadialGradient(x - 2.5f * u, headY - 3.5f * u, hrx * 1.5f,
+            intArrayOf(Style.mix(look.skin, Color.WHITE, 0.25f), look.skin, Style.mix(look.skin, Color.BLACK, 0.12f)),
+            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        outlined(c, { pp -> c.drawOval(headOval, pp) }, look.skin, edge, skinShade)
+
+        // hair on top
+        drawHair(c, look, x, headY, hrx, hry, u, f, edge)
+
+        // face, turned a little toward where they're going
+        val fx = x + f * 1.5f * u
+        val ey = headY + 0.8f * u
+        val eyeGap = 3.1f * u
+        val blink = ((now / 2900L + look.hashCode()) % 6L == 0L) && (now % 2900L) < 130L
+        // brows
+        line.color = Style.mix(look.hair, Color.BLACK, 0.25f); line.strokeWidth = 1.1f * u
+        for (side in intArrayOf(-1, 1)) {
+            val bx = fx + side * eyeGap
+            val lift = if (chosen) -0.8f * u else 0f
+            c.drawLine(bx - 1.5f * u, ey - 3.3f * u + lift + side * look.browTilt * u, bx + 1.5f * u, ey - 3.3f * u + lift - side * look.browTilt * u, line)
+        }
+        // eyes
+        for (side in intArrayOf(-1, 1)) {
+            val ex = fx + side * eyeGap
+            if (blink || (chosen && hopT in 0f..1f)) {
+                line.color = 0xFF2A2330.toInt(); line.strokeWidth = 1f * u
+                tmp.set(ex - 1.4f * u, ey - 1f * u, ex + 1.4f * u, ey + 1f * u); c.drawArc(tmp, 200f, 140f, false, line)
+            } else {
+                p.color = Color.WHITE; tmp.set(ex - 1.6f * u, ey - 2f * u, ex + 1.6f * u, ey + 2f * u); c.drawOval(tmp, p)
+                p.color = look.eyes; tmp.set(ex - 1.15f * u + f * 0.35f * u, ey - 1.6f * u, ex + 1.15f * u + f * 0.35f * u, ey + 1.7f * u); c.drawOval(tmp, p)
+                p.color = 0xFF16121A.toInt(); tmp.inset(0.45f * u, 0.55f * u); c.drawOval(tmp, p)
+                p.color = Color.WHITE; c.drawCircle(ex - 0.35f * u + f * 0.35f * u, ey - 0.75f * u, 0.45f * u, p)
+            }
         }
         if (look.glasses) {
-            p.style = Paint.Style.STROKE; p.strokeWidth = max(dp(0.8f) * sc, 1f)
-            c.drawCircle(ex - hr * 0.29f, hy + hr * 0.08f, hr * 0.24f, p); c.drawCircle(ex + hr * 0.29f, hy + hr * 0.08f, hr * 0.24f, p)
-            p.style = Paint.Style.FILL
+            line.color = 0xFF2E2A33.toInt(); line.strokeWidth = 0.8f * u
+            for (side in intArrayOf(-1, 1)) { tmp.set(fx + side * eyeGap - 2.4f * u, ey - 2.3f * u, fx + side * eyeGap + 2.4f * u, ey + 2.1f * u); c.drawRoundRect(tmp, 1.2f * u, 1.2f * u, line) }
+            c.drawLine(fx - eyeGap + 2.4f * u, ey - 0.6f * u, fx + eyeGap - 2.4f * u, ey - 0.6f * u, line)
         }
-        p.color = Style.alpha(0xFFFF7A8A.toInt(), 0.45f)
-        c.drawCircle(ex - hr * 0.55f, hy + hr * 0.42f, hr * 0.16f, p); c.drawCircle(ex + hr * 0.55f, hy + hr * 0.42f, hr * 0.16f, p)
-        // smile
-        p.style = Paint.Style.STROKE; p.strokeWidth = max(dp(0.9f) * sc, 1f); p.color = 0xFF2A2A30.toInt(); p.strokeCap = Paint.Cap.ROUND
-        tmp.set(ex - hr * 0.2f, hy + hr * 0.22f, ex + hr * 0.2f, hy + hr * 0.5f)
-        c.drawArc(tmp, 20f, 140f, false, p)
-        p.style = Paint.Style.FILL; p.strokeCap = Paint.Cap.BUTT
+        // nose
+        line.color = Style.mix(look.skin, Color.BLACK, 0.3f); line.strokeWidth = 0.9f * u
+        tmp.set(fx - 1f * u + f * 0.5f * u, ey + 1.6f * u, fx + 1f * u + f * 0.5f * u, ey + 3.4f * u); c.drawArc(tmp, 20f, 140f, false, line)
+        // cheeks
+        p.color = Style.alpha(0xFFFF7E8E.toInt(), 0.28f)
+        c.drawCircle(fx - eyeGap - 1.2f * u, ey + 3.2f * u, 1.6f * u, p); c.drawCircle(fx + eyeGap + 1.2f * u, ey + 3.2f * u, 1.6f * u, p)
+        // mustache for some
+        if (look.mustache) {
+            p.color = look.hair
+            tmp.set(fx - 2.6f * u, ey + 3.6f * u, fx - 0.1f * u, ey + 5f * u); c.drawRoundRect(tmp, 0.7f * u, 0.7f * u, p)
+            tmp.set(fx + 0.1f * u, ey + 3.6f * u, fx + 2.6f * u, ey + 5f * u); c.drawRoundRect(tmp, 0.7f * u, 0.7f * u, p)
+        }
+        // mouth: a smile, a big open one when their app is picked
+        if (chosen) {
+            p.color = 0xFF8C2A3C.toInt(); tmp.set(fx - 2.1f * u, ey + 3.9f * u, fx + 2.1f * u, ey + 7f * u); c.drawArc(tmp, 0f, 180f, true, p)
+            p.color = 0xFFFF8A9A.toInt(); tmp.set(fx - 1.2f * u, ey + 5.6f * u, fx + 1.2f * u, ey + 7f * u); c.drawArc(tmp, 0f, 180f, true, p)
+        } else {
+            line.color = 0xFF6E2B3A.toInt(); line.strokeWidth = 0.95f * u
+            tmp.set(fx - 1.9f * u, ey + 3.2f * u, fx + 1.9f * u, ey + 5.6f * u); c.drawArc(tmp, 25f, 130f, false, line)
+        }
         c.restore()
 
-        if (pal.emote >= 0 && now < pal.emoteUntil) drawEmote(c, hx, hy - hr * 1.6f - dp(8f) * sc, sc, pal.emote, ((pal.emoteUntil - now) / 1800f))
+        if (pal.emote >= 0 && now < pal.emoteUntil) drawEmote(c, x + f * 6f * u, headY - hry - 6f * u, sc, pal.emote, ((pal.emoteUntil - now) / 1800f))
+    }
+
+    private fun drawHair(c: Canvas, look: PalLook, x: Float, hy: Float, hrx: Float, hry: Float, u: Float, f: Float, edge: Float) {
+        val hair = look.hair
+        val shade = RadialGradient(x - 2f * u, hy - hry, hrx * 1.6f, Style.mix(hair, Color.WHITE, 0.2f), Style.mix(hair, Color.BLACK, 0.15f), Shader.TileMode.CLAMP)
+        // the cap of hair: the head shape grown a little, cut off at the forehead
+        fun cap(forehead: Float, grow: Float, sideDrop: Float) {
+            c.save()
+            tmp2.set(x - hrx - grow, hy - hry - grow * 1.2f, x + hrx + grow, hy + hry)
+            c.clipRect(tmp2.left - edge, tmp2.top - edge, tmp2.right + edge, hy + forehead)
+            outlined(c, { pp -> c.drawOval(tmp2, pp) }, hair, edge, shade)
+            c.restore()
+            // sideburns / sides down past the ears
+            if (sideDrop > 0f) for (side in intArrayOf(-1, 1)) {
+                outlined(c, { pp -> tmp.set(x + side * hrx - 1.9f * u - side * 0.2f * u, hy + forehead - 1f * u, x + side * hrx + 1.9f * u - side * 0.2f * u, hy + forehead + sideDrop); c.drawRoundRect(tmp, 1.9f * u, 1.9f * u, pp) }, hair, edge)
+            }
+        }
+        when (look.hairStyle) {
+            0 -> cap(-3.2f * u, 1.0f * u, 0f)                            // short crop
+            1 -> { cap(-3.6f * u, 1.1f * u, 0f)                           // side part with a swoop
+                outlined(c, { pp -> tmp.set(x - f * 1f * u - 5.5f * u, hy - hry - 1.8f * u, x - f * 1f * u + 4f * u, hy - 3.2f * u); c.drawOval(tmp, pp) }, hair, edge, shade) }
+            2 -> cap(-2.6f * u, 1.6f * u, 0f)                            // bob (the back part is behind the head)
+            3 -> cap(-3f * u, 1.4f * u, 0f)                              // long (the back part is behind the body)
+            4 -> { cap(-3.4f * u, 1.1f * u, 0f)                           // ponytail
+                outlined(c, { pp -> c.drawCircle(x - f * (hrx + 2f * u), hy - 2.5f * u, 3.4f * u, pp) }, hair, edge, shade)
+                p.color = look.shirt; c.drawCircle(x - f * (hrx + 0.2f * u), hy - 3f * u, 1.2f * u, p) }
+            5 -> { // spikes
+                path.reset()
+                val top = hy - hry + 0.5f * u
+                path.moveTo(x - hrx - 0.5f * u, hy - 2.5f * u)
+                for (k in 0 until 5) {
+                    val bx = x - hrx + k * (2 * hrx) / 5f
+                    path.lineTo(bx + hrx / 5f, top - 4.2f * u - (if (k == 2) 1.2f * u else 0f))
+                    path.lineTo(bx + 2 * hrx / 5f, top + 1.6f * u)
+                }
+                path.lineTo(x + hrx + 0.5f * u, hy - 2.5f * u); path.close()
+                outlined(c, { pp -> c.drawPath(path, pp) }, hair, edge, shade)
+                cap(-3.4f * u, 0.8f * u, 0f)
+            }
+            6 -> { // curls
+                val r = Random(look.hashCode())
+                for (k in 0 until 11) {
+                    val a = (PI * (1.0 + k / 10.0)).toFloat()
+                    val cx2 = x + cos(a) * hrx * 0.98f; val cy2 = hy - 1f * u + sin(a) * hry * 1.0f
+                    outlined(c, { pp -> c.drawCircle(cx2, cy2, (3.2f + r.nextFloat()) * u, pp) }, hair, edge, shade)
+                }
+                cap(-3.4f * u, 0.6f * u, 0f)
+            }
+            else -> { // a cap in a contrasting colour, brim facing forward
+                val capCol = look.capColor
+                c.save()
+                tmp2.set(x - hrx - 0.8f * u, hy - hry - 1.2f * u, x + hrx + 0.8f * u, hy + hry)
+                c.clipRect(tmp2.left - edge, tmp2.top - edge, tmp2.right + edge, hy - 2.6f * u)
+                outlined(c, { pp -> c.drawOval(tmp2, pp) }, capCol, edge)
+                c.restore()
+                outlined(c, { pp -> tmp.set(x + f * 2f * u - 6f * u, hy - 3.8f * u, x + f * 9.5f * u - (if (f < 0) -3f * u else 0f), hy - 1.9f * u)
+                    if (f < 0) tmp.set(x - 9.5f * u, hy - 3.8f * u, x - f * 2f * u + 6f * u - 6f * u, hy - 1.9f * u)
+                    c.drawRoundRect(tmp, 1f * u, 1f * u, pp) }, Style.mix(capCol, Color.BLACK, 0.15f), edge)
+                p.color = Color.WHITE; c.drawCircle(x, hy - hry - 0.2f * u, 1f * u, p)
+            }
+        }
     }
 
     private fun drawEmote(c: Canvas, x: Float, y: Float, sc: Float, kind: Int, life: Float) {
@@ -884,6 +1145,7 @@ class PlazaView(context: Context, private val host: Host) : View(context), Statu
             }
         }
     }
+
 
     private fun drawWeather(c: Canvas, t: Float) {
         val w = tv.width(); val h = tv.height()
@@ -947,19 +1209,19 @@ class PlazaView(context: Context, private val host: Host) : View(context), Statu
         c.drawArc(tmp, (t * 120f) % 360f, 260f, false, p)
         p.style = Paint.Style.FILL
         val r = RectF(x - size / 2, y - size / 2, x + size / 2, y + size / 2)
-        p.color = Style.alpha(Color.WHITE, 0.95f * (1f - lt)); tmp.set(r); tmp.inset(-dp(4f), -dp(4f)); c.drawRoundRect(tmp, size * 0.24f, size * 0.24f, p)
-        bmpPaint.alpha = (255 * (1f - lt * 0.8f)).toInt()
-        c.drawBitmap(app.icon, null, r, bmpPaint)
-        bmpPaint.alpha = 255
+        if (lt < 1f) {
+            c.saveLayerAlpha(r.left - size, r.top - size, r.right + size, r.bottom + size, (255 * (1f - lt * 0.8f)).toInt())
+            drawTile(c, app, r, 1f, false, now)
+            c.restore()
+        }
         // name plate along the bottom of the TV
         if (!launching) {
             tp.reset(); tp.isAntiAlias = true; tp.typeface = fontBold; tp.textAlign = Paint.Align.CENTER; tp.textSize = dp(16f)
             val name = TextUtils.ellipsize(app.label, tp, tv.width() * 0.7f, TextUtils.TruncateAt.END).toString()
             val tw = tp.measureText(name) + dp(30f)
             val py = tv.bottom - dp(24f) + (1f - easeOutCubic(inT)) * dp(30f)
-            tmp.set(tv.centerX() - tw / 2, py - dp(15f), tv.centerX() + tw / 2, py + dp(15f))
-            p.color = 0x33000000; tmp2.set(tmp); tmp2.offset(0f, dp(2f)); c.drawRoundRect(tmp2, dp(15f), dp(15f), p)
-            p.color = 0xF2FFFFFF.toInt(); c.drawRoundRect(tmp, dp(15f), dp(15f), p)
+            val plate = RectF(tv.centerX() - tw / 2, py - dp(16f), tv.centerX() + tw / 2, py + dp(16f))
+            gloss(c, plate, dp(16f), false)
             tp.color = 0xFF333A42.toInt(); c.drawText(name, tv.centerX(), py + dp(5.5f), tp)
         }
         // white flash as it opens
@@ -1045,25 +1307,82 @@ class PlazaView(context: Context, private val host: Host) : View(context), Statu
         c.restore()
     }
 
-    private fun drawRoundButton(c: Canvas, r: RectF, pressed: Boolean, glyph: Int, light: Boolean, dot: Boolean = false) {
-        val cx = r.centerX(); val cy = r.centerY() + if (pressed) dp(1f) else 0f; val rad = r.width() / 2
+    /**
+     * A glossy, softly raised button: a darker rim, a smooth body and a bright highlight
+     * across the upper half. [tint] makes a coloured button; [dark] a smoked one.
+     */
+    private fun gloss(c: Canvas, r: RectF, rad: Float, pressed: Boolean, tint: Int? = null, dark: Boolean = false) {
         p.style = Paint.Style.FILL; p.shader = null
-        p.color = Style.alpha(Color.BLACK, if (light) 0.12f else 0.35f); c.drawCircle(cx, r.centerY() + dp(1.6f), rad, p)
-        val top = if (light) Color.WHITE else 0xFF4A505A.toInt()
-        val bot = if (light) 0xFFDFE4EA.toInt() else 0xFF2E333B.toInt()
-        p.color = Color.BLACK; p.shader = LinearGradient(0f, cy - rad, 0f, cy + rad, if (pressed) bot else top, if (pressed) top else bot, Shader.TileMode.CLAMP)
-        c.drawCircle(cx, cy, rad, p); p.shader = null
-        p.style = Paint.Style.STROKE; p.strokeWidth = dp(1f); p.color = if (light) 0xFFC5CDD6.toInt() else 0xFF1C1F24.toInt()
-        c.drawCircle(cx, cy, rad, p); p.style = Paint.Style.FILL
-        val ink = if (pressed) accent else if (light) 0xFF56606B.toInt() else 0xFFE4E9EF.toInt()
-        Glyphs.draw(c, glyph, cx, cy, rad * 1.05f, ink, bot)
-        if (dot) { p.color = 0xFFFF5A5F.toInt(); c.drawCircle(cx + rad * 0.68f, cy - rad * 0.68f, dp(4f), p) }
+        val dy = if (pressed) dp(1.2f) else 0f
+        // soft drop shadow, two layers
+        p.color = Style.alpha(Color.BLACK, if (dark) 0.30f else 0.08f)
+        tmp2.set(r); tmp2.inset(-dp(1f), -dp(0.5f)); tmp2.offset(0f, dp(3f)); c.drawRoundRect(tmp2, rad + dp(1f), rad + dp(1f), p)
+        p.color = Style.alpha(Color.BLACK, if (dark) 0.35f else 0.12f)
+        tmp2.set(r); tmp2.offset(0f, dp(1.6f)); c.drawRoundRect(tmp2, rad, rad, p)
+        // rim
+        tmp2.set(r); tmp2.offset(0f, dy)
+        val (rimT, rimB) = when {
+            tint != null -> Style.mix(tint, Color.BLACK, 0.12f) to Style.mix(tint, Color.BLACK, 0.35f)
+            dark -> 0xFF5A616B.toInt() to 0xFF0E1013.toInt()
+            else -> 0xFFD3DAE2.toInt() to 0xFFA4AFBB.toInt()
+        }
+        p.color = Color.BLACK; p.shader = LinearGradient(0f, tmp2.top, 0f, tmp2.bottom, rimT, rimB, Shader.TileMode.CLAMP)
+        c.drawRoundRect(tmp2, rad, rad, p); p.shader = null
+        // body
+        val e = dp(1.3f)
+        tmp2.inset(e, e)
+        val br = (rad - e).coerceAtLeast(0f)
+        val (top, bot) = when {
+            tint != null -> if (pressed) Style.mix(tint, Color.BLACK, 0.1f) to Style.mix(tint, Color.WHITE, 0.15f)
+                            else Style.mix(tint, Color.WHITE, 0.32f) to Style.mix(tint, Color.BLACK, 0.06f)
+            dark -> if (pressed) 0xFF22262C.toInt() to 0xFF3A4048.toInt() else 0xFF4B525C.toInt() to 0xFF23272D.toInt()
+            else -> if (pressed) 0xFFD9E1E9.toInt() to 0xFFF6F9FB.toInt() else 0xFFFFFFFF.toInt() to 0xFFE0E6EC.toInt()
+        }
+        p.color = Color.BLACK; p.shader = LinearGradient(0f, tmp2.top, 0f, tmp2.bottom, top, bot, Shader.TileMode.CLAMP)
+        c.drawRoundRect(tmp2, br, br, p); p.shader = null
+        // light bouncing up off the lower edge
+        p.color = Color.BLACK
+        p.shader = LinearGradient(0f, tmp2.bottom - tmp2.height() * 0.3f, 0f, tmp2.bottom, 0x00FFFFFF,
+            Style.alpha(Color.WHITE, if (tint != null) 0.28f else if (dark) 0.10f else 0.55f), Shader.TileMode.CLAMP)
+        c.drawRoundRect(tmp2, br, br, p); p.shader = null
+        // the shine: a smooth band over the top half
+        val gi = dp(1.6f)
+        val gh = tmp2.height() * 0.5f
+        tmp.set(tmp2.left + gi, tmp2.top + gi * 0.6f, tmp2.right - gi, tmp2.top + gh)
+        val gr = min(br - gi * 0.5f, tmp.height()).coerceAtLeast(0f)
+        p.color = Color.BLACK
+        p.shader = LinearGradient(0f, tmp.top, 0f, tmp.bottom,
+            Style.alpha(Color.WHITE, if (tint != null) 0.62f else if (dark) 0.22f else 0.95f),
+            Style.alpha(Color.WHITE, if (tint != null) 0.10f else if (dark) 0.02f else 0.25f), Shader.TileMode.CLAMP)
+        c.drawRoundRect(tmp, gr, gr, p); p.shader = null
+        // pressed: a blue glow inside the rim
+        if (pressed && tint == null) {
+            p.style = Paint.Style.STROKE; p.strokeWidth = dp(1.6f); p.color = Style.alpha(accent, 0.85f)
+            c.drawRoundRect(tmp2, br, br, p); p.style = Paint.Style.FILL
+        }
     }
+
+    private fun drawRoundButton(c: Canvas, r: RectF, pressed: Boolean, glyph: Int, light: Boolean, dot: Boolean = false, ink: Int? = null) {
+        gloss(c, r, r.width() / 2, pressed, dark = !light)
+        val cx = r.centerX(); val cy = r.centerY() + if (pressed) dp(1.2f) else 0f; val rad = r.width() / 2
+        val col = ink ?: if (light) 0xFF5A646F.toInt() else 0xFFE8EDF2.toInt()
+        Glyphs.draw(c, glyph, cx, cy, rad * 1.0f, col, if (light) Color.WHITE else 0xFF30353C.toInt())
+        if (dot) {
+            p.color = Color.WHITE; c.drawCircle(cx + rad * 0.7f, cy - rad * 0.7f, dp(5.2f), p)
+            p.color = 0xFFFF4D5A.toInt(); c.drawCircle(cx + rad * 0.7f, cy - rad * 0.7f, dp(4f), p)
+        }
+    }
+
+    /** Each quick button gets its own colour, like stickers on glossy buttons. */
+    private val trayInk = intArrayOf(
+        0xFFFF9500.toInt(), 0xFF2DBE60.toInt(), 0xFF2F8CFF.toInt(), 0xFF12A8C4.toInt(),
+        0xFF5E6772.toInt(), 0xFFFF3D7F.toInt(), 0xFFE8A800.toInt(),
+    )
 
     private fun drawTray(c: Canvas) {
         for ((i, r) in trayRects.withIndex()) {
             val (glyph, applet) = TRAY[i]
-            drawRoundButton(c, r, pressedButton == B_TRAY + i, glyph, !scrDark, applet == HomeView.APPLET_NOTIFS && notifCount > 0)
+            drawRoundButton(c, r, pressedButton == B_TRAY + i, glyph, true, applet == HomeView.APPLET_NOTIFS && notifCount > 0, trayInk[i])
         }
     }
 
@@ -1092,12 +1411,12 @@ class PlazaView(context: Context, private val host: Host) : View(context), Statu
         val last = first + pp * 2
         val emptyCol = if (scrDark) 0x14FFFFFF else 0x0F1E3246
         for (i in first until last) {
-            tileRect(i, tmp)
-            if (tmp.right < gridArea.left || tmp.left > gridArea.right) continue
+            tileRect(i, tileR)
+            if (tileR.right < gridArea.left || tileR.left > gridArea.right) continue
             val key = slots.getOrNull(i)
             if (key == null || key == dragKey) {
-                p.color = emptyCol; c.drawRoundRect(tmp, tile * 0.2f, tile * 0.2f, p)
-                if (mode == M_DRAG && i == hoverSlot) drawHover(c, tmp)
+                p.color = emptyCol; c.drawRoundRect(tileR, tile * 0.2f, tile * 0.2f, p)
+                if (mode == M_DRAG && i == hoverSlot) drawHover(c, tileR)
                 continue
             }
             val app = apps[key] ?: continue
@@ -1106,8 +1425,8 @@ class PlazaView(context: Context, private val host: Host) : View(context), Statu
             val sel = key == selectedKey
             if (sel) s *= 1f + 0.06f * easeOutBack(((now - selectAt) / 300f).coerceIn(0f, 1f))
             if (key == launchingKey) s *= 1f + 0.35f * easeOutCubic(((now - launchAt) / 280f).coerceIn(0f, 1f))
-            drawTile(c, app, tmp, s, sel, now)
-            if (mode == M_DRAG && i == hoverSlot) drawHover(c, tmp)
+            drawTile(c, app, tileR, s, sel, now)
+            if (mode == M_DRAG && i == hoverSlot) drawHover(c, tileR)
         }
         c.restore()
     }
@@ -1115,23 +1434,24 @@ class PlazaView(context: Context, private val host: Host) : View(context), Statu
     private fun drawTile(c: Canvas, app: AppEntry, r: RectF, scale: Float, selected: Boolean, now: Long) {
         c.save(); c.scale(scale, scale, r.centerX(), r.centerY())
         val rad = r.width() * 0.2f
-        // drop shadow
-        p.color = if (scrDark) 0x66000000 else 0x2A1E3246
-        tmp2.set(r); tmp2.offset(0f, dp(2.5f)); c.drawRoundRect(tmp2, rad, rad, p)
-        // the frame
         if (selected) {
-            val pulse = 0.5f + 0.5f * sin(now / 180f)
-            p.color = Style.mix(accent, Color.WHITE, 0.25f * pulse)
-            tmp2.set(r); tmp2.inset(-dp(3f), -dp(3f)); c.drawRoundRect(tmp2, rad + dp(3f), rad + dp(3f), p)
+            // a soft blue halo that breathes
+            val pulse = 0.5f + 0.5f * sin(now / 220f)
+            p.color = Color.BLACK
+            p.shader = RadialGradient(r.centerX(), r.centerY(), r.width() * 0.85f, Style.alpha(accent, 0.45f + 0.2f * pulse), Style.alpha(accent, 0f), Shader.TileMode.CLAMP)
+            c.drawCircle(r.centerX(), r.centerY(), r.width() * 0.85f, p); p.shader = null
+            p.color = Style.mix(accent, Color.WHITE, 0.2f * pulse)
+            tmp.set(r); tmp.inset(-dp(3.5f), -dp(3.5f)); c.drawRoundRect(tmp, rad + dp(3.5f), rad + dp(3.5f), p)
         }
-        p.color = if (scrDark) 0xFF3B4250.toInt() else Color.WHITE
-        c.drawRoundRect(r, rad, rad, p)
-        val inset = r.width() * 0.075f
-        tmp2.set(r); tmp2.inset(inset, inset)
-        c.drawBitmap(app.icon, null, tmp2, bmpPaint)
-        // gloss on the upper half
-        p.color = Color.BLACK; p.shader = LinearGradient(0f, r.top, 0f, r.centerY(), 0x40FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
-        c.drawRoundRect(tmp2, rad * 0.7f, rad * 0.7f, p); p.shader = null
+        gloss(c, r, rad, false, dark = scrDark)
+        val inset = r.width() * 0.085f
+        val ic = RectF(r); ic.inset(inset, inset)
+        c.drawBitmap(app.icon, null, ic, bmpPaint)
+        // glass over the icon: a crisp shine on the upper half
+        tmp.set(ic.left, ic.top, ic.right, ic.top + ic.height() * 0.48f)
+        p.color = Color.BLACK; p.shader = LinearGradient(0f, tmp.top, 0f, tmp.bottom, 0x66FFFFFF, 0x0AFFFFFF, Shader.TileMode.CLAMP)
+        val ir = ic.width() * IconRenderer.CORNER
+        c.save(); c.clipRect(tmp); c.drawRoundRect(ic, ir, ir, p); c.restore(); p.shader = null
         c.restore()
     }
 
@@ -1176,21 +1496,18 @@ class PlazaView(context: Context, private val host: Host) : View(context), Statu
         // Open pill
         val enabled = app != null
         val pressed = pressedButton == B_OPEN
-        val rr = openR.height() / 2
-        p.color = Style.alpha(Color.BLACK, 0.15f); tmp.set(openR); tmp.offset(0f, dp(1.5f)); c.drawRoundRect(tmp, rr, rr, p)
-        tmp.set(openR); if (pressed) tmp.offset(0f, dp(1f))
-        if (enabled) { p.color = Color.BLACK; p.shader = LinearGradient(0f, tmp.top, 0f, tmp.bottom, Style.mix(accent, Color.WHITE, 0.3f), Style.mix(accent, Color.BLACK, if (pressed) 0.15f else 0f), Shader.TileMode.CLAMP) }
-        else p.color = if (scrDark) 0x33FFFFFF else 0x1A1E3246
-        c.drawRoundRect(tmp, rr, rr, p); p.shader = null
-        tp.typeface = fontBold; tp.textSize = dp(15f); tp.textAlign = Paint.Align.CENTER
-        tp.color = if (enabled) Color.WHITE else scrSub
-        c.drawText("Open", tmp.centerX(), tmp.centerY() + dp(5f), tp)
+        gloss(c, openR, openR.height() / 2, pressed, tint = if (enabled) accent else null, dark = !enabled && scrDark)
+        tp.typeface = fontBold; tp.textSize = dp(16f); tp.textAlign = Paint.Align.CENTER
+        val ty = openR.centerY() + dp(5.5f) + if (pressed) dp(1.2f) else 0f
+        if (enabled) { tp.color = Style.alpha(Style.mix(accent, Color.BLACK, 0.4f), 0.5f); c.drawText("Open", openR.centerX(), ty + dp(1f), tp) }
+        tp.color = if (enabled) Color.WHITE else Style.alpha(scrSub, 0.8f)
+        c.drawText("Open", openR.centerX(), ty, tp)
     }
 
     private fun drawPadButtons(c: Canvas) {
         val light = !padDark
         drawRoundButton(c, btnSwitch, pressedButton == B_SWITCH, Glyphs.CLAMSHELL, light)
-        drawRoundButton(c, btnHome, pressedButton == B_HOME, Glyphs.HOME, light)
+        drawRoundButton(c, btnHome, pressedButton == B_HOME, Glyphs.HOME, light, ink = accent)
         drawRoundButton(c, btnSettings, pressedButton == B_SETTINGS, Glyphs.GEAR, light)
         tp.reset(); tp.isAntiAlias = true; tp.typeface = fontBold; tp.textSize = dp(8.5f); tp.textAlign = Paint.Align.CENTER
         tp.letterSpacing = 0.16f; tp.color = Style.alpha(padInk, 0.8f)
@@ -1208,9 +1525,9 @@ class PlazaView(context: Context, private val host: Host) : View(context), Statu
         if (mode != M_DRAG) return
         val app = dragKey?.let { apps[it] } ?: return
         val s = tile * 1.12f
-        tmp.set(dragX - s / 2, dragY - s / 2, dragX + s / 2, dragY + s / 2)
+        tileR.set(dragX - s / 2, dragY - s / 2, dragX + s / 2, dragY + s / 2)
         c.save(); c.rotate(sin(now / 120f) * 3f, dragX, dragY)
-        drawTile(c, app, tmp, 1f, false, now)
+        drawTile(c, app, tileR, 1f, false, now)
         c.restore()
     }
 
