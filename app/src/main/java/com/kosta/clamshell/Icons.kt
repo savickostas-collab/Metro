@@ -29,7 +29,7 @@ import kotlin.math.sin
  * (store, camera, gallery, settings...). All drawn here in code: no third-party artwork.
  */
 object SystemIcons {
-    enum class Role { SHOP, CAMERA, GALLERY, SETTINGS, BROWSER, MESSAGES, PHONE, CONTACTS, CLOCK, CALENDAR, MUSIC, CALCULATOR, FILES, MAPS, MAIL, NOTES, WEATHER }
+    enum class Role { SHOP, CAMERA, GALLERY, SETTINGS, BROWSER, MESSAGES, PHONE, CONTACTS, CLOCK, CALENDAR, MUSIC, CALCULATOR, FILES, MAPS, MAIL, NOTES, WEATHER, BRIGHTNESS, ALERTS }
 
     private val PACKAGES: Map<String, Role> = mapOf(
         "com.android.vending" to Role.SHOP, "com.sec.android.app.samsungapps" to Role.SHOP,
@@ -105,6 +105,8 @@ object SystemIcons {
             Role.MAIL -> mail(c)
             Role.NOTES -> notes(c)
             Role.WEATHER -> weather(c)
+            Role.BRIGHTNESS -> brightness(c)
+            Role.ALERTS -> alerts(c)
         }
         // soft top sheen shared by every icon
         p.reset(); p.isAntiAlias = true; p.color = Color.BLACK
@@ -366,6 +368,34 @@ object SystemIcons {
         val tip = Path(); tip.moveTo(15f, 17.6f); tip.lineTo(17.4f, 17.6f); tip.lineTo(16.2f, 20.2f); tip.close()
         solid(0xFFF2D3A2.toInt()); c.drawPath(tip, p)
         c.restore()
+    }
+
+    private fun brightness(c: Canvas) {
+        bg(c, 0xFF7F8CFF.toInt(), 0xFF3C3FC4.toInt())
+        p.reset(); p.isAntiAlias = true; p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = 1.7f
+        for (i in 0 until 8) {
+            val a = i * Math.PI / 4
+            val x0 = 12f + (cos(a) * 6.6f).toFloat(); val y0 = 12f + (sin(a) * 6.6f).toFloat()
+            val x1 = 12f + (cos(a) * 8.9f).toFloat(); val y1 = 12f + (sin(a) * 8.9f).toFloat()
+            p.color = 0x47000000; c.drawLine(x0, y0 + 0.6f, x1, y1 + 0.6f, p)
+            p.color = 0xFFFFE066.toInt(); c.drawLine(x0, y0, x1, y1, p)
+        }
+        p.style = Paint.Style.FILL
+        raised(c, circle(12f, 12f, 4.9f), 7f, 17f, 0xFFFFF4A8.toInt(), 0xFFFFC22E.toInt(), 0.3f)
+        // half moon cut: night side, it's a brightness/quick settings button
+        c.save(); c.clipRect(12f, 0f, 24f, 24f)
+        solid(0x33FFFFFF); c.drawCircle(12f, 12f, 4.9f, p)
+        c.restore()
+    }
+
+    private fun alerts(c: Canvas) {
+        bg(c, 0xFFFF9466.toInt(), 0xFFE2412F.toInt())
+        val m = android.graphics.Matrix(); m.setScale(0.82f, 0.82f, 12f, 12.4f)
+        val bell = SvgPath.parse("M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z")
+        bell.transform(m)
+        raised(c, bell, 3f, 21f, Color.WHITE, 0xFFFFE6D6.toInt())
+        solid(0xFFFFD43B.toInt()); c.drawCircle(17.6f, 6.4f, 2.4f, p)
+        solid(0xFFFFF3B0.toInt()); c.drawCircle(17.1f, 5.8f, 0.9f, p)
     }
 
     private fun weather(c: Canvas) {

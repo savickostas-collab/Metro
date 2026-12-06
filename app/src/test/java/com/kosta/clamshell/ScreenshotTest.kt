@@ -80,7 +80,7 @@ class ScreenshotTest {
             val bg = col.toInt()
             val light = Color.luminance(bg) > 0.6f
             val d = AdaptiveIconDrawable(ColorDrawable(bg), Letter(n.take(1), if (light) 0xFF333333.toInt() else Color.WHITE))
-            val role = ROLES[n]
+            val role: SystemIcons.Role? = null
             val icon = if (role != null) IconRenderer.round(SystemIcons.render(role, 240), 240, recycle = true) else IconRenderer.render(d, 240)
             out[n] = AppEntry(n, n, "Ver. 1.0.${n.length}", icon, null, null, n == "Settings")
         }

@@ -35,7 +35,7 @@ class Prefs(ctx: Context) {
 
     /** Swap everyday apps' icons for Clamshell's own console-style ones. */
     var consoleIcons: Boolean
-        get() = sp.getBoolean("consoleIcons", true)
+        get() = sp.getBoolean("consoleIcons", false)
         set(v) = sp.edit().putBoolean("consoleIcons", v).apply()
 
     /** Background for the Basic themes: "classic" or "tiles". */

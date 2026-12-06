@@ -281,7 +281,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         footer.set(botScreen.left, botScreen.bottom - dp(50f), botScreen.right, botScreen.bottom)
         grid.set(botScreen.left, strip.bottom, botScreen.right, footer.top)
 
-        val b = dp(34f); val cy = strip.centerY()
+        val b = dp(38f); val cy = strip.centerY()
         appletRects[0].set(strip.left + dp(8f), cy - b / 2, strip.left + dp(8f) + b, cy + b / 2)
         appletRects[6].set(strip.right - dp(8f) - b, cy - b / 2, strip.right - dp(8f), cy + b / 2)
         val midL = appletRects[0].right + dp(12f); val midR = appletRects[6].left - dp(12f)
@@ -304,6 +304,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
 
         layoutZones()
         layoutGrid()
+        buildAppletIcons(b.toInt())
         bigSize = 0
     }
 
@@ -856,6 +857,35 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         p.pathEffect = null; p.style = Paint.Style.FILL
     }
 
+    // Colourful console-style applet icons for the strip above the grid
+    private val APPLET_ROLE = arrayOf(SystemIcons.Role.BRIGHTNESS, SystemIcons.Role.PHONE, SystemIcons.Role.MESSAGES,
+        SystemIcons.Role.CONTACTS, SystemIcons.Role.BROWSER, SystemIcons.Role.CAMERA, SystemIcons.Role.ALERTS)
+    private val appletBmps = arrayOfNulls<Bitmap>(7)
+    private var appletPx = 0
+
+    private fun buildAppletIcons(px: Int) {
+        if (px <= 0 || px == appletPx) return
+        appletPx = px
+        for (i in 0 until 7) { appletBmps[i]?.recycle(); appletBmps[i] = IconRenderer.round(SystemIcons.render(APPLET_ROLE[i], px), px, recycle = true) }
+    }
+
+    private fun drawApplet(c: Canvas, i: Int, r: RectF, pressed: Boolean) {
+        val bmp = appletBmps[i] ?: return drawPanelButton(c, r, pressed, APPLET_GLYPH[i], true)
+        val rad = r.width() * IconRenderer.CORNER
+        c.save()
+        if (pressed) c.scale(0.9f, 0.9f, r.centerX(), r.centerY())
+        p.style = Paint.Style.FILL; p.shader = null
+        p.color = if (pal.dark) 0x55000000 else 0x2A203040
+        tmp.set(r); tmp.offset(0f, dp(1.6f)); c.drawRoundRect(tmp, rad, rad, p)
+        c.drawBitmap(bmp, null, r, bmpPaint)
+        p.style = Paint.Style.STROKE; p.strokeWidth = dp(1f)
+        p.color = if (pal.dark) 0x40FFFFFF else 0x26000000
+        tmp.set(r); tmp.inset(dp(0.5f), dp(0.5f)); c.drawRoundRect(tmp, rad, rad, p)
+        p.style = Paint.Style.FILL
+        if (pressed) { p.color = 0x33000000; c.drawRoundRect(r, rad, rad, p) }
+        c.restore()
+    }
+
     private fun drawStrip(c: Canvas) {
         p.style = Paint.Style.FILL
         p.color = Color.BLACK; p.shader = LinearGradient(0f, strip.top, 0f, strip.bottom, pal.stripTop, pal.stripBot, Shader.TileMode.CLAMP)
@@ -863,7 +893,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         p.color = pal.stripLine; c.drawRect(strip.left, strip.bottom - dp(1f), strip.right, strip.bottom, p)
         p.color = if (pal.dark) 0x30000000 else 0x14000000
         c.drawRect(strip.left, strip.bottom, strip.right, strip.bottom + dp(3f), p)
-        for (i in 0 until 7) drawPanelButton(c, appletRects[i], pressedButton == i, APPLET_GLYPH[i], true)
+        for (i in 0 until 7) drawApplet(c, i, appletRects[i], pressedButton == i)
     }
 
 
