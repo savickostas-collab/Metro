@@ -92,6 +92,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("sounds", true)
         set(v) = sp.edit().putBoolean("sounds", v).apply()
 
+    /** 3D depth, 0..100 (like the console's 3D slider). */
+    var depth3d: Int
+        get() = sp.getInt("depth3d", 65)
+        set(v) = sp.edit().putInt("depth3d", v.coerceIn(0, 100)).apply()
+
     var tilt: Boolean
         get() = sp.getBoolean("tilt", true)
         set(v) = sp.edit().putBoolean("tilt", v).apply()

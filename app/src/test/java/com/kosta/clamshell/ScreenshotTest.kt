@@ -93,6 +93,13 @@ class ScreenshotTest {
         override fun uninstallApp(app: AppEntry) {}
         override fun changeIcon(app: AppEntry) {}
         override fun hasCustomIcon(app: AppEntry) = false
+        override fun ccState() = CcState(wifi = true, bt = false, torch = false, dnd = false, autoRotate = true,
+            ringer = android.media.AudioManager.RINGER_MODE_NORMAL, music = true, sfx = true, brightness = 0.62f, autoBrightness = false, volume = 0.4f)
+        override fun ccTap(id: Int) = true
+        override fun ccSlide(id: Int, v: Float) {}
+        override fun media() = MediaInfo("Bohemian Rhapsody", "Queen", null, true)
+        override fun mediaAllowed() = true
+        override fun mediaAction(id: Int) {}
         override fun applet(id: Int) {}
         override fun openSettings() {}
         override fun expandNotifications() {}
@@ -252,6 +259,13 @@ class ScreenshotTest {
     }
 
     @Test fun homeDrawer() = shot("13_apps_list", 1, false, 4) { it.debugSelect("Spotify"); it.debugDrawer() }
+
+    @Test fun controlCenter() = shot("15_control_center", 1, false, 4) { it.debugCc(true) }
+    @Test fun controlCenterDark() = shot("15_control_center_dark", 2, true, 4) { it.debugCc(true) }
+    @Test fun tilt3d() {
+        shot("16_3d_left", 1, false, 4) { it.applySettings(Style.SHELLS[1], Themes.BUILTIN[1], false, true, false, 4); it.debugSelect("Discord"); it.depth3d = 0.8f; it.debugTilt(-0.8f, 0.3f) }
+        shot("16_3d_right", 1, false, 4) { it.applySettings(Style.SHELLS[1], Themes.BUILTIN[1], false, true, false, 4); it.debugSelect("Discord"); it.depth3d = 0.8f; it.debugTilt(0.8f, -0.4f) }
+    }
 
     @Test fun lockAnimation() {
         val act = Robolectric.buildActivity(Activity::class.java).setup().get()

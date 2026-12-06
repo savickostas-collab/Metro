@@ -35,6 +35,17 @@ object Glyphs {
     const val CHECK = 23
     const val PLAY = 24
     const val CLOSE = 25
+    const val WIFI = 26
+    const val BLUETOOTH = 27
+    const val TORCH = 28
+    const val MOON = 29
+    const val ROTATE = 30
+    const val VIBRATE = 31
+    const val SPEAKER = 32
+    const val MUTE = 33
+    const val PREV = 34
+    const val NEXT = 35
+    const val PAUSE = 36
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val hole = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -204,6 +215,66 @@ object Glyphs {
             CLOSE -> {
                 stroke.strokeWidth = 2.8f
                 c.drawLine(6.5f, 6.5f, 17.5f, 17.5f, stroke); c.drawLine(17.5f, 6.5f, 6.5f, 17.5f, stroke)
+            }
+            WIFI -> {
+                stroke.strokeWidth = 2.3f
+                for ((i, rr) in listOf(9.2f, 6.1f, 3.1f).withIndex()) {
+                    r.set(12f - rr * 1.25f, 18.5f - rr * 1.25f, 12f + rr * 1.25f, 18.5f + rr * 1.25f)
+                    c.drawArc(r, 225f, 90f, false, stroke)
+                    if (i == 2) Unit
+                }
+                c.drawCircle(12f, 18.6f, 1.6f, fill)
+            }
+            BLUETOOTH -> {
+                stroke.strokeWidth = 2.1f
+                val b = Path(); b.moveTo(6.5f, 7.5f); b.lineTo(17f, 16.5f); b.lineTo(12f, 21f); b.lineTo(12f, 3f); b.lineTo(17f, 7.5f); b.lineTo(6.5f, 16.5f)
+                c.drawPath(b, stroke)
+            }
+            TORCH -> {
+                val t = Path(); t.moveTo(7f, 2.5f); t.lineTo(17f, 2.5f); t.lineTo(17f, 6.5f); t.lineTo(14.6f, 10.5f); t.lineTo(14.6f, 21.5f); t.lineTo(9.4f, 21.5f); t.lineTo(9.4f, 10.5f); t.lineTo(7f, 6.5f); t.close()
+                c.drawPath(t, fill)
+                r.set(7.4f, 3.4f, 16.6f, 4.8f); c.drawRect(r, hole)
+                c.drawCircle(12f, 14f, 1.3f, hole)
+            }
+            MOON -> {
+                val mo = Path(); mo.addCircle(11.5f, 12.5f, 8.5f, Path.Direction.CW)
+                val cut = Path(); cut.addCircle(16.5f, 8f, 7.2f, Path.Direction.CW)
+                mo.op(cut, Path.Op.DIFFERENCE); c.drawPath(mo, fill)
+            }
+            ROTATE -> {
+                stroke.strokeWidth = 2.1f
+                r.set(4f, 4f, 20f, 20f); c.drawArc(r, -60f, 290f, false, stroke)
+                val ah = Path(); ah.moveTo(20.6f, 3.8f); ah.lineTo(20.6f, 9.4f); ah.lineTo(15f, 9.4f); ah.close(); c.drawPath(ah, fill)
+                r.set(9f, 8.5f, 15f, 15.5f); c.drawRoundRect(r, 1f, 1f, fill)
+                r.set(10f, 13.2f, 14f, 14.4f); c.drawRect(r, hole)
+            }
+            VIBRATE -> {
+                r.set(8f, 3.5f, 16f, 20.5f); c.drawRoundRect(r, 1.8f, 1.8f, fill)
+                r.set(9.4f, 5.4f, 14.6f, 17.4f); c.drawRect(r, hole)
+                stroke.strokeWidth = 1.7f
+                c.drawLine(5f, 8.5f, 5f, 15.5f, stroke); c.drawLine(19f, 8.5f, 19f, 15.5f, stroke)
+                c.drawLine(2.2f, 10.2f, 2.2f, 13.8f, stroke); c.drawLine(21.8f, 10.2f, 21.8f, 13.8f, stroke)
+            }
+            SPEAKER, MUTE -> {
+                val sp = Path(); sp.moveTo(3.5f, 9f); sp.lineTo(7.5f, 9f); sp.lineTo(12.5f, 4.5f); sp.lineTo(12.5f, 19.5f); sp.lineTo(7.5f, 15f); sp.lineTo(3.5f, 15f); sp.close()
+                c.drawPath(sp, fill)
+                stroke.strokeWidth = 2f
+                if (id == SPEAKER) {
+                    r.set(9f, 7.5f, 17f, 16.5f); c.drawArc(r, -50f, 100f, false, stroke)
+                    r.set(8.5f, 4f, 21f, 20f); c.drawArc(r, -50f, 100f, false, stroke)
+                } else {
+                    c.drawLine(15.5f, 9f, 21f, 15f, stroke); c.drawLine(21f, 9f, 15.5f, 15f, stroke)
+                }
+            }
+            PREV, NEXT -> {
+                c.save(); if (id == PREV) c.scale(-1f, 1f, 12f, 12f)
+                val a = Path(); a.moveTo(4f, 5.5f); a.lineTo(13f, 12f); a.lineTo(4f, 18.5f); a.close(); c.drawPath(a, fill)
+                val b = Path(); b.moveTo(11.5f, 5.5f); b.lineTo(20.5f, 12f); b.lineTo(11.5f, 18.5f); b.close(); c.drawPath(b, fill)
+                c.restore()
+            }
+            PAUSE -> {
+                r.set(6.2f, 4.5f, 10.2f, 19.5f); c.drawRoundRect(r, 1.2f, 1.2f, fill)
+                r.set(13.8f, 4.5f, 17.8f, 19.5f); c.drawRoundRect(r, 1.2f, 1.2f, fill)
             }
             CLOCK -> {
                 stroke.strokeWidth = 2f

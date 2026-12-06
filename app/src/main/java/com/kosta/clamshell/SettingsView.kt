@@ -272,7 +272,8 @@ class SettingsView(context: Context, private val prefs: Prefs, private val host:
                     }
                 }
                 text("Tip: hold an icon on the HOME Menu and drag it to \"Change icon\" to use any picture from your phone.", Glyphs.INFO)
-                toggle("3D tilt effect", Glyphs.SUN, "Tilting the phone shifts the top screen for a fake 3D look.", listOf("On", "Off"), onOff(prefs.tilt)) { prefs.tilt = it == 0 }
+                toggle("3D effect", Glyphs.SUN, "Tilt the phone: the top screen looks like a deep box and the icon floats out in front of it.", listOf("On", "Off"), onOff(prefs.tilt)) { prefs.tilt = it == 0; refresh() }
+                if (prefs.tilt) items.add(Item(K_SLIDER, "3D depth", "Like the console's 3D slider: how deep the top screen looks.", Glyphs.SUN, value = prefs.depth3d) { prefs.depth3d = it })
                 action("Sort all icons A–Z", Glyphs.GRID, "Put every icon back in alphabetical order.") {
                     modal = Modal("Put every icon back in alphabetical order? Your arrangement will be lost.", "Sort") { host.sortIcons() }
                 }

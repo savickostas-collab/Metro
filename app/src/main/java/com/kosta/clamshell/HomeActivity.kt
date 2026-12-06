@@ -57,6 +57,7 @@ class HomeActivity : Activity(), HomeView.Host {
     private var pickingIconFor: String? = null
 
     private lateinit var status: StatusSource
+    private lateinit var controls: Controls
 
     private var sensorManager: SensorManager? = null
     private var gravity: Sensor? = null
@@ -69,6 +70,8 @@ class HomeActivity : Activity(), HomeView.Host {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         repo = AppRepository(this)
+        controls = Controls(this)
+        controls.onPrefsChanged = { applyPrefs(); if (prefs.music) startMusic() else bgm.pause() }
         sounds = SoundBank(this)
         bgm = MusicDeck(this)
         launcherApps = getSystemService(LauncherApps::class.java)
@@ -116,6 +119,7 @@ class HomeActivity : Activity(), HomeView.Host {
     override fun onPause() {
         super.onPause()
         isUp = false
+        controls.stop()
         main.removeCallbacks(musicRetry)
         runCatching { getSystemService(AudioManager::class.java).unregisterAudioPlaybackCallback(playbackWatch) }
         view.setRunning(false)
@@ -167,6 +171,7 @@ class HomeActivity : Activity(), HomeView.Host {
         }
         view.setTopSize(prefs.topSize)
         view.applySettings(shell, theme, systemDark(), prefs.tilt, prefs.oneTap, prefs.rows)
+        view.depth3d = prefs.depth3d / 100f
         view.updateAvailable = prefs.latestSeen > Updater.currentVersion(this)
         bgm.setVolume(prefs.musicVolume / 100f * 0.8f)
         sounds.enabled = prefs.sounds
@@ -260,9 +265,9 @@ class HomeActivity : Activity(), HomeView.Host {
             val g = e.values
             if (!baseInit) { System.arraycopy(g, 0, base, 0, 3); baseInit = true }
             // slowly re-centre so whatever angle you hold the phone at becomes "neutral"
-            for (i in 0..2) base[i] += (g[i] - base[i]) * 0.015f
-            val dx = (g[0] - base[0]) / 3.2f
-            val dy = (g[1] - base[1]) / 3.2f
+            for (i in 0..2) base[i] += (g[i] - base[i]) * 0.006f
+            val dx = (g[0] - base[0]) / 2.6f
+            val dy = (g[1] - base[1]) / 2.6f
             view.setTilt(-dx, dy)
         }
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -365,6 +370,14 @@ class HomeActivity : Activity(), HomeView.Host {
     override fun bannerIcon(app: AppEntry, px: Int): Bitmap? = repo.bannerIcon(app, px)
 
     override fun hasCustomIcon(app: AppEntry) = CustomIcons.has(this, app.key)
+
+    // control center
+    override fun ccState(): CcState { controls.start(); return controls.state() }
+    override fun ccTap(id: Int): Boolean = controls.tap(id)
+    override fun ccSlide(id: Int, v: Float) = controls.slide(id, v)
+    override fun media(): MediaInfo? = controls.media()
+    override fun mediaAllowed(): Boolean = controls.mediaAllowed
+    override fun mediaAction(id: Int) = controls.mediaAction(id)
 
     override fun changeIcon(app: AppEntry) {
         if (CustomIcons.has(this, app.key)) {

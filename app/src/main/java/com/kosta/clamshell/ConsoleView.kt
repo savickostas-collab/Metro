@@ -70,6 +70,13 @@ abstract class ConsoleView(context: Context) : View(context) {
     protected var pal: Palette = Style.LIGHT
     protected var theme: HomeTheme = Themes.BUILTIN[0]
     protected var tiltEnabled = true
+    /** 0..1: how deep the top screen looks. */
+    var depth3d = 0.65f
+        set(v) { field = v.coerceIn(0f, 1f); invalidate() }
+    /** Depth actually in use (none without the tilt sensor). */
+    protected val depthNow get() = if (tiltEnabled) depth3d else 0f
+    private val boxBack = RectF()
+    private val wallPath = android.graphics.Path()
     var updateAvailable = false
         set(v) { field = v; invalidate() }
 
@@ -129,7 +136,63 @@ abstract class ConsoleView(context: Context) : View(context) {
 
     private var variantClassic = true
 
+    fun debugTilt(x: Float, y: Float) { tiltTX = x; tiltTY = y; tiltX = x; tiltY = y }
+
     fun currentPalette() = pal
+
+    /**
+     * The top screen as a window into a box: the picture sits at the back, and tilting the
+     * phone slides it against the opening so you see the inside walls.
+     */
+    private fun drawTopBox(c: Canvas, now: Long, d: Float) {
+        val s = topScreen
+        val inset = dp(20f) * d
+        val sx = (-tiltX * inset).coerceIn(-inset, inset)
+        val sy = (-tiltY * inset * 0.8f).coerceIn(-inset, inset)
+        val b = boxBack
+        b.set(s.left + inset + sx, s.top + inset + sy, s.right - inset + sx, s.bottom - inset + sy)
+        val k = b.width() / s.width()
+        val m = topParallaxMargin
+        topBg?.let { bg ->
+            tmp.set(b.left - m * k, b.top - m * k * (b.height() / s.height()) / k, b.right + m * k, b.bottom + m * k * (b.height() / s.height()) / k)
+            c.drawBitmap(bg, null, tmp, null)
+        }
+        if (theme.animatedTop) {
+            c.save(); c.clipRect(b)
+            c.translate(b.left, b.top); c.scale(k, b.height() / s.height()); c.translate(-s.left, -s.top)
+            runCatching { theme.drawTop(c, s, themeTime(now), dens) }
+            c.restore()
+        }
+        // soft shadow where the back meets the walls
+        val ao = dp(12f) * d
+        p.style = Paint.Style.FILL
+        fun edge(x0: Float, y0: Float, x1: Float, y1: Float, l: Float, t: Float, r: Float, bt: Float) {
+            p.color = Color.BLACK; p.shader = LinearGradient(x0, y0, x1, y1, 0x38000000, 0x00000000, Shader.TileMode.CLAMP)
+            c.drawRect(l, t, r, bt, p); p.shader = null
+        }
+        edge(0f, b.top, 0f, b.top + ao, b.left, b.top, b.right, b.top + ao)
+        edge(b.left, 0f, b.left + ao, 0f, b.left, b.top, b.left + ao, b.bottom)
+        edge(b.right, 0f, b.right - ao, 0f, b.right - ao, b.top, b.right, b.bottom)
+        // the four inside walls
+        val base = pal.topB
+        fun wall(x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float, dark: Float) {
+            wallPath.reset(); wallPath.moveTo(x0, y0); wallPath.lineTo(x1, y1); wallPath.lineTo(x2, y2); wallPath.lineTo(x3, y3); wallPath.close()
+            p.color = Color.BLACK
+            p.shader = LinearGradient((x0 + x1) / 2f, (y0 + y1) / 2f, (x2 + x3) / 2f, (y2 + y3) / 2f,
+                Style.mix(base, Color.BLACK, (dark - 0.1f).coerceAtLeast(0f)), Style.mix(base, Color.BLACK, dark + 0.12f), Shader.TileMode.CLAMP)
+            c.drawPath(wallPath, p); p.shader = null
+        }
+        wall(s.left, s.top, s.right, s.top, b.right, b.top, b.left, b.top, 0.42f)          // ceiling
+        wall(s.left, s.top, s.left, s.bottom, b.left, b.bottom, b.left, b.top, 0.28f)       // left
+        wall(s.right, s.top, s.right, s.bottom, b.right, b.bottom, b.right, b.top, 0.34f)   // right
+        wall(s.left, s.bottom, s.right, s.bottom, b.right, b.bottom, b.left, b.bottom, 0.12f) // floor
+        // creases
+        p.style = Paint.Style.STROKE; p.strokeWidth = dp(1f); p.color = if (pal.dark) 0x18FFFFFF else 0x30FFFFFF
+        c.drawRect(b, p)
+        c.drawLine(s.left, s.top, b.left, b.top, p); c.drawLine(s.right, s.top, b.right, b.top, p)
+        c.drawLine(s.left, s.bottom, b.left, b.bottom, p); c.drawLine(s.right, s.bottom, b.right, b.bottom, p)
+        p.style = Paint.Style.FILL
+    }
 
     fun setInsets(top: Int, bottom: Int) {
         if (top == insetTop && bottom == insetBottom) return
@@ -285,12 +348,15 @@ abstract class ConsoleView(context: Context) : View(context) {
         c.save()
         c.clipRect(topScreen)
         val m = topParallaxMargin
-        val px = -tiltX * dp(8f); val py = -tiltY * dp(6f)
-        topBg?.let { c.drawBitmap(it, topScreen.left - m + px, topScreen.top - m + py, null) }
-        if (theme.animatedTop) {
-            c.save(); c.translate(px * 0.5f, py * 0.5f)
-            runCatching { theme.drawTop(c, topScreen, themeTime(now), dens) }
-            c.restore()
+        if (depthNow > 0.01f) drawTopBox(c, now, depthNow)
+        else {
+            val px = -tiltX * dp(8f); val py = -tiltY * dp(6f)
+            topBg?.let { c.drawBitmap(it, topScreen.left - m + px, topScreen.top - m + py, null) }
+            if (theme.animatedTop) {
+                c.save(); c.translate(px * 0.5f, py * 0.5f)
+                runCatching { theme.drawTop(c, topScreen, themeTime(now), dens) }
+                c.restore()
+            }
         }
         drawTopContent(c, now)
         if (showStatusBar()) drawStatus(c)

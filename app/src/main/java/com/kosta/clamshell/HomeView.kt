@@ -54,6 +54,14 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         /** Pick a picture for [app]'s icon, or put the normal one back if it already has one. */
         fun changeIcon(app: AppEntry)
         fun hasCustomIcon(app: AppEntry): Boolean
+        // control center
+        fun ccState(): CcState?
+        /** Returns false if it sent you to a system screen (the panel then closes). */
+        fun ccTap(id: Int): Boolean
+        fun ccSlide(id: Int, v: Float)
+        fun media(): MediaInfo?
+        fun mediaAllowed(): Boolean
+        fun mediaAction(id: Int)
     }
 
     companion object {
@@ -82,6 +90,9 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         private const val B_OPEN = 105
         private const val B_APPS = 106
         private const val M_DRAWER = 8
+        private const val M_CC = 30
+        private const val M_CC_SLIDE = 31
+        private const val M_CC_TOP = 32
 
         private const val M_NONE = 0
         private const val M_PRESS = 1
@@ -245,6 +256,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     /** HOME pressed while already home: clear the selection and go back to the start. */
     fun homePressed() {
         cancelDrag()
+        if (ccOpen) { openCc(false); return }
         if (drawerOpen) { openDrawer(false); return }
         if (selectedKey != null || scrollPos > 1f) host.sfx(Sfx.BACK)
         select(null)
@@ -254,6 +266,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
 
     fun handleBack(): Boolean {
         if (mode == M_DRAG) { cancelDrag(); return true }
+        if (ccOpen) { openCc(false); return true }
         if (drawerOpen) { openDrawer(false); return true }
         if (selectedKey != null) { host.sfx(Sfx.BACK); select(null); invalidate(); return true }
         return false
@@ -304,6 +317,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
 
         layoutZones()
         layoutGrid()
+        layoutCc()
         buildAppletIcons((b + dp(8f)).toInt())
         bigSize = 0
     }
@@ -484,6 +498,17 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     // ---------------------------------------------------------------- top screen
 
     override fun drawTopContent(c: Canvas, now: Long) {
+        val k = ccK(now)
+        if (k < 1f) {
+            if (k > 0f) {
+                val sc = c.saveLayerAlpha(stage, ((1f - k) * 255).toInt())
+                drawTopNormal(c, now); c.restoreToCount(sc)
+            } else drawTopNormal(c, now)
+        }
+        if (k > 0f) drawCcTop(c, now, k)
+    }
+
+    private fun drawTopNormal(c: Canvas, now: Long) {
         if (mode == M_DRAG) {
             drawZones(c)
         } else {
@@ -579,7 +604,23 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     }
 
     /** Frame + art (or the card's back) for the big top-screen icon, centred on the origin. */
+    private val slabM = android.graphics.Matrix()
+    private val slabPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
     private fun drawBigIcon(c: Canvas, s: Float, art: Bitmap?, angleY: Float, angleX: Float, alpha: Float, shineU: Float) {
+        // solid edge: stack the frame's outline behind the face so it has thickness
+        val thick = s * 0.12f * (0.4f + depthNow)
+        val fb0 = bigFrameBmp
+        val ryy = Math.toRadians(angleY.toDouble()); val rxx = Math.toRadians(angleX.toDouble())
+        if (fb0 != null && thick > 1f && kotlin.math.cos(ryy) * kotlin.math.cos(rxx) > 0.05) {
+            slabPaint.colorFilter = android.graphics.PorterDuffColorFilter(Style.mix(pal.frameBot, Color.BLACK, 0.32f), android.graphics.PorterDuff.Mode.SRC_IN)
+            slabPaint.alpha = (alpha * 255).toInt().coerceIn(0, 255)
+            val n = 7
+            for (i in n downTo 1) {
+                cam.save(); cam.rotateY(angleY); cam.rotateX(angleX); cam.translate(0f, 0f, thick * i / n); cam.getMatrix(slabM); cam.restore()
+                c.save(); c.concat(slabM); c.drawBitmap(fb0, -fb0.width / 2f, -fb0.height / 2f, slabPaint); c.restore()
+            }
+        }
         cam.save(); cam.rotateY(angleY); cam.rotateX(angleX); cam.getMatrix(camM); cam.restore()
         c.concat(camM)
         val a255 = (alpha * 255).toInt().coerceIn(0, 255)
@@ -592,6 +633,17 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         if (facing) {
             if (art != null) c.drawBitmap(art, null, tmp, bmpPaint)
             bigGlossBmp?.let { c.drawBitmap(it, null, tmp, bmpPaint) }
+            // a highlight that slides across as you tilt
+            if (depthNow > 0.01f) {
+                val rad = tmp.width() * IconRenderer.CORNER
+                clipPath.reset(); clipPath.addRoundRect(tmp, rad, rad, android.graphics.Path.Direction.CW)
+                c.save(); c.clipPath(clipPath)
+                val hx = -tiltX * s * 0.45f; val hy = -tiltY * s * 0.45f - s * 0.18f
+                p.style = Paint.Style.FILL; p.color = Color.BLACK
+                p.shader = RadialGradient(hx, hy, s * 0.55f, Style.alpha(Color.WHITE, 0.28f * alpha * (0.5f + depthNow)), 0x00FFFFFF, Shader.TileMode.CLAMP)
+                c.drawRect(tmp, p); p.shader = null
+                c.restore()
+            }
             if (shineU in 0f..1f) {
                 val rad = tmp.width() * IconRenderer.CORNER
                 clipPath.reset(); clipPath.addRoundRect(tmp, rad, rad, android.graphics.Path.Direction.CW)
@@ -662,12 +714,14 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         val dropH = restY - stage.top + s * 0.9f
         val settle = ((age - 0.65f) / 0.6f).coerceIn(0f, 1f)
         val bob = sin(sec * 2f * PI.toFloat() / 3.2f) * dp(3.5f) * settle
-        val cx = stage.centerX() + tiltX * dp(16f)
-        val cy = restY - fall * dropH + bob + tiltY * dp(8f)
+        // the icon floats in front of the screen: it moves against the box behind it
+        val dz = 0.35f + depthNow
+        val cx = stage.centerX() + tiltX * dp(20f) * dz
+        val cy = restY - fall * dropH + bob + tiltY * dp(12f) * dz
         val spin = 360f * (1f - easeOutCubic((age / 0.8f).coerceIn(0f, 1f)))
         val sway = sin(sec * 2f * PI.toFloat() / 4.6f) * 13f * settle
-        val angleY = spin + sway + tiltX * 22f
-        val angleX = (-tiltY * 12f + sin(sec * 2f * PI.toFloat() / 6.1f) * 4f) * settle
+        val angleY = spin + sway + tiltX * (16f + 18f * depthNow)
+        val angleX = (-tiltY * (9f + 10f * depthNow) + sin(sec * 2f * PI.toFloat() / 6.1f) * 4f) * settle
         val impact = dropDur / 2.75f
         val e = age - impact
         var squash = if (e > 0f) 0.17f * kotlin.math.exp(-e * 7f) * kotlin.math.cos(e * 24f) else -0.07f * pDrop / 0.36f
@@ -694,7 +748,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
             p.style = Paint.Style.FILL
         }
         val hfac = 1f - fall * 0.85f
-        drawFloorShadow(c, stage.centerX() + tiltX * dp(6f), floorY - bob * 0.3f, s * 0.42f * hfac * (1f - bob / dp(30f)), alpha * hfac)
+        drawFloorShadow(c, stage.centerX() - tiltX * dp(14f) * depthNow, floorY - bob * 0.3f, s * 0.42f * hfac * (1f - bob / dp(30f)), alpha * hfac)
 
         val shineCycle = 3.6f
         val st = age - 1.1f
@@ -764,6 +818,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         drawGrid(c, now)
         drawDrawer(c, now)
         drawStrip(c)
+        drawCc(c, now)
         drawFooter(c)
     }
 
@@ -1243,7 +1298,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     }
 
     private fun buttonAt(x: Float, y: Float): Int {
-        for (i in 0 until 7) { tmp.set(appletRects[i]); tmp.inset(-dp(3f), -dp(4f)); if (tmp.contains(x, y)) return i }
+        if (!ccOpen) for (i in 0 until 7) { tmp.set(appletRects[i]); tmp.inset(-dp(3f), -dp(4f)); if (tmp.contains(x, y)) return i }
         tmp.set(zoomOut); tmp.inset(-dp(2f), -dp(6f)); if (tmp.contains(x, y)) return B_ZOOM_OUT
         tmp.set(zoomIn); tmp.inset(-dp(2f), -dp(6f)); if (tmp.contains(x, y)) return B_ZOOM_IN
         tmp.set(openR); tmp.inset(0f, -dp(6f)); if (tmp.contains(x, y)) return B_OPEN
@@ -1252,8 +1307,10 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     }
 
     private fun onButton(id: Int) {
+        if (ccOpen) openCc(false)
         when (id) {
-            in 0..6 -> { host.sfx(Sfx.BUTTON); host.applet(id) }
+            APPLET_QS -> openCc(true)
+            in 1..6 -> { host.sfx(Sfx.BUTTON); host.applet(id) }
             B_SELECT -> { host.sfx(Sfx.BUTTON); host.openSettings() }
             B_HOME -> homePressed()
             B_START -> { val k = selectedKey; if (k != null) launch(k) else host.sfx(Sfx.NOPE) }
@@ -1289,6 +1346,8 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
                 val b = buttonAt(x, y)
                 when {
                     b >= 0 -> { mode = M_BUTTON; pressedButton = b; performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }
+                    ccOpen && ccR.contains(x, y) -> ccDown(x, y)
+                    ccOpen && topScreen.contains(x, y) -> { mode = M_CC_TOP; mediaPress = mediaHit(x, y) }
                     drawerOpen && grid.contains(x, y) -> {
                         mode = M_DRAWER
                         drawerScroller.forceFinished(true)
@@ -1324,6 +1383,12 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
                     }
                     M_SCROLL -> scrollPos = (scrollPos - (x - lastX)).coerceIn(0f, maxScroll())
                     M_DRAG -> { dragX = x; dragY = y }
+                    M_CC -> {
+                        if (abs(y - downY) > slop || abs(x - downX) > slop) ccPress = -1
+                        if (dy > dp(70f) && dy > abs(dx) * 1.5f) { mode = M_NONE; openCc(false) }
+                    }
+                    M_CC_SLIDE -> ccSlideTo(x)
+                    M_CC_TOP -> if (mediaHit(x, y) != mediaPress) mediaPress = -1
                     M_SCRUB -> scrubTo(x)
                     M_DRAWER -> {
                         if (abs(y - downY) > slop) drawerPress = -1
@@ -1350,6 +1415,13 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
                         userFling = true
                     }
                     M_DRAG -> drop()
+                    M_CC -> ccUp(x, y)
+                    M_CC_SLIDE -> { ccSlideTo(x); ccSliding = -1; refreshCc(force = true) }
+                    M_CC_TOP -> {
+                        val i = mediaPress; mediaPress = -1
+                        if (i >= 0) { host.sfx(Sfx.BUTTON); performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); host.mediaAction(i); postDelayed({ refreshCc(true) }, 350) }
+                        else if (!ccMediaAllowed && mediaCard.contains(x, y)) host.ccTap(Controls.ALLOW_NOTIF)
+                    }
                     M_SCRUB -> snapTo(scrollPos)
                     M_DRAWER -> {
                         val i = drawerPress
@@ -1384,5 +1456,334 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
             }
         }
         return true
+    }
+
+    // ================================================================== control center
+
+    private var ccOpen = false
+    private var ccAt = 0L
+    private var cc: CcState? = null
+    private var ccMedia: MediaInfo? = null
+    private var ccMediaAllowed = true
+    private var ccPolled = 0L
+    private val ccR = RectF()
+    private class CcItem(val id: Int, val r: RectF, val kind: Int)
+    private val ccItems = ArrayList<CcItem>()
+    private var ccPress = -1
+    private var ccSliding = -1
+    private var ccSlideVal = 0f
+    private val mediaBtn = arrayOf(RectF(), RectF(), RectF())
+    private var mediaPress = -1
+    private val mediaCard = RectF()
+
+    private val K_TILE = 0; private val K_SLIDER = 1; private val K_BTN = 2; private val K_CHIP = 3
+
+    fun debugCc(open: Boolean) { ccOpen = open; ccAt = -100000L; refreshCc(true) }
+
+    private fun ccK(now: Long): Float {
+        if (!ccOpen && ccAt == 0L) return 0f
+        val t = ((now - ccAt) / 240f).coerceIn(0f, 1f)
+        return if (ccOpen) easeOutCubic(t) else 1f - easeOutCubic(t)
+    }
+
+    private fun openCc(open: Boolean) {
+        if (open == ccOpen) return
+        if (open && drawerOpen) { drawerOpen = false; drawerAt = 0L }
+        ccOpen = open
+        ccAt = SystemClock.uptimeMillis()
+        if (open) refreshCc(true)
+        host.sfx(if (open) Sfx.SELECT else Sfx.BACK)
+        invalidate()
+    }
+
+    private fun refreshCc(force: Boolean = false) {
+        val now = SystemClock.uptimeMillis()
+        if (!force && now - ccPolled < 700) return
+        ccPolled = now
+        cc = runCatching { host.ccState() }.getOrNull()
+        ccMedia = runCatching { host.media() }.getOrNull()
+        ccMediaAllowed = runCatching { host.mediaAllowed() }.getOrDefault(true)
+        invalidate()
+    }
+
+    private fun layoutCc() {
+        ccR.set(botScreen.left, strip.top, botScreen.right, footer.top)
+        ccItems.clear()
+        val pad = dp(12f); val gap = dp(8f)
+        val btnH = dp(34f); val sliderH = dp(38f); val labelH = dp(17f)
+        val tw = (ccR.width() - 2 * pad - 3 * gap) / 4f
+        val avail = ccR.height() - 2 * pad - btnH - 2 * (sliderH + gap) - 2 * (labelH + gap)
+        val th = min(tw, avail / 2f).coerceIn(dp(34f), dp(60f))
+        var y = ccR.top + pad
+        for (row in 0..1) {
+            for (col in 0..3) {
+                val x = ccR.left + pad + col * (tw + gap)
+                ccItems.add(CcItem(row * 4 + col, RectF(x, y, x + tw, y + th), K_TILE))
+            }
+            y += th + labelH + gap
+        }
+        val chipW = dp(58f)
+        ccItems.add(CcItem(Controls.S_BRIGHT, RectF(ccR.left + pad, y, ccR.right - pad - chipW - gap, y + sliderH), K_SLIDER))
+        ccItems.add(CcItem(Controls.AUTO_BRIGHT, RectF(ccR.right - pad - chipW, y, ccR.right - pad, y + sliderH), K_CHIP))
+        y += sliderH + gap
+        ccItems.add(CcItem(Controls.S_VOLUME, RectF(ccR.left + pad, y, ccR.right - pad, y + sliderH), K_SLIDER))
+        y += sliderH + gap
+        val bw = (ccR.width() - 2 * pad - gap) / 2f
+        ccItems.add(CcItem(Controls.QUICK, RectF(ccR.left + pad, y, ccR.left + pad + bw, y + btnH), K_BTN))
+        ccItems.add(CcItem(Controls.SETTINGS, RectF(ccR.right - pad - bw, y, ccR.right - pad, y + btnH), K_BTN))
+    }
+
+    private fun ccHit(x: Float, y: Float): Int {
+        for ((i, it) in ccItems.withIndex()) {
+            tmp.set(it.r); if (it.kind == K_TILE) tmp.bottom += dp(17f)
+            tmp.inset(-dp(3f), -dp(3f))
+            if (tmp.contains(x, y)) return i
+        }
+        return -1
+    }
+
+    private fun ccDown(x: Float, y: Float) {
+        val i = ccHit(x, y)
+        val it = ccItems.getOrNull(i)
+        if (it != null && it.kind == K_SLIDER && (it.id != Controls.S_BRIGHT || (cc?.brightness ?: -1f) >= 0f)) {
+            mode = M_CC_SLIDE; ccSliding = i; ccSlideTo(x)
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        } else {
+            mode = M_CC; ccPress = i
+            if (i >= 0) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        }
+    }
+
+    private fun ccSlideTo(x: Float) {
+        val it = ccItems.getOrNull(ccSliding) ?: return
+        val r = it.r
+        val v = ((x - r.left - r.height() * 0.5f) / (r.width() - r.height())).coerceIn(0f, 1f)
+        ccSlideVal = v
+        host.ccSlide(it.id, v)
+        invalidate()
+    }
+
+    private fun ccUp(x: Float, y: Float) {
+        val i = ccPress; ccPress = -1
+        if (i < 0 || ccHit(x, y) != i) return
+        val it = ccItems[i]
+        host.sfx(Sfx.BUTTON)
+        when {
+            it.kind == K_BTN && it.id == Controls.QUICK -> { openCc(false); host.applet(APPLET_QS) }
+            it.kind == K_BTN && it.id == Controls.SETTINGS -> { openCc(false); host.openSettings() }
+            it.kind == K_SLIDER -> host.ccTap(Controls.ALLOW_WRITE)
+            else -> if (!host.ccTap(it.id)) { /* went to a system screen */ }
+        }
+        refreshCc(true)
+    }
+
+    private fun mediaHit(x: Float, y: Float): Int {
+        if (ccMedia == null) return -1
+        for (i in 0..2) { tmp.set(mediaBtn[i]); tmp.inset(-dp(4f), -dp(4f)); if (tmp.contains(x, y)) return i }
+        return -1
+    }
+
+    private fun tileGlyph(id: Int, s: CcState?): Int = when (id) {
+        Controls.WIFI -> Glyphs.WIFI
+        Controls.BT -> Glyphs.BLUETOOTH
+        Controls.TORCH -> Glyphs.TORCH
+        Controls.DND -> Glyphs.MOON
+        Controls.ROTATE -> Glyphs.ROTATE
+        Controls.RINGER -> when (s?.ringer) { android.media.AudioManager.RINGER_MODE_VIBRATE -> Glyphs.VIBRATE; android.media.AudioManager.RINGER_MODE_SILENT -> Glyphs.MUTE; else -> Glyphs.BELL }
+        Controls.MUSIC -> Glyphs.MUSIC
+        else -> if (s?.sfx == false) Glyphs.MUTE else Glyphs.SPEAKER
+    }
+
+    private fun tileLabel(id: Int, s: CcState?): String = when (id) {
+        Controls.WIFI -> "Wi-Fi"
+        Controls.BT -> "Bluetooth"
+        Controls.TORCH -> "Torch"
+        Controls.DND -> "Quiet"
+        Controls.ROTATE -> "Rotate"
+        Controls.RINGER -> when (s?.ringer) { android.media.AudioManager.RINGER_MODE_VIBRATE -> "Vibrate"; android.media.AudioManager.RINGER_MODE_SILENT -> "Silent"; else -> "Ringer" }
+        Controls.MUSIC -> "Music"
+        else -> "Sounds"
+    }
+
+    private fun tileOn(id: Int, s: CcState?): Boolean = when (id) {
+        Controls.WIFI -> s?.wifi == true
+        Controls.BT -> s?.bt == true
+        Controls.TORCH -> s?.torch == true
+        Controls.DND -> s?.dnd == true
+        Controls.ROTATE -> s?.autoRotate == true
+        Controls.RINGER -> s?.ringer == android.media.AudioManager.RINGER_MODE_NORMAL
+        Controls.MUSIC -> s?.music == true
+        else -> s?.sfx == true
+    }
+
+    private fun drawCc(c: Canvas, now: Long) {
+        val k = ccK(now)
+        if (k <= 0f) return
+        if (ccOpen) refreshCc()
+        val s = cc
+        c.save(); c.clipRect(ccR)
+        c.translate(0f, (1f - k) * ccR.height())
+        p.reset(); p.isAntiAlias = true; p.color = Color.BLACK
+        p.shader = LinearGradient(0f, ccR.top, 0f, ccR.bottom, pal.botA, pal.botB, Shader.TileMode.CLAMP)
+        c.drawRect(ccR, p); p.shader = null
+        p.color = pal.stripLine; c.drawRect(ccR.left, ccR.top, ccR.right, ccR.top + dp(1f), p)
+
+        for ((i, it) in ccItems.withIndex()) {
+            val pressed = i == ccPress
+            val r = it.r
+            when (it.kind) {
+                K_TILE -> {
+                    val on = tileOn(it.id, s)
+                    c.save(); if (pressed) c.scale(0.93f, 0.93f, r.centerX(), r.centerY())
+                    val rad = dp(16f)
+                    p.reset(); p.isAntiAlias = true
+                    p.color = if (pal.dark) 0x50000000 else 0x1F203040
+                    tmp.set(r); tmp.offset(0f, dp(2f)); c.drawRoundRect(tmp, rad, rad, p)
+                    p.color = Color.BLACK
+                    p.shader = if (on) LinearGradient(0f, r.top, 0f, r.bottom, Style.mix(pal.accent, Color.WHITE, 0.3f), pal.accent, Shader.TileMode.CLAMP)
+                    else LinearGradient(0f, r.top, 0f, r.bottom, pal.btnTop, pal.btnBot, Shader.TileMode.CLAMP)
+                    c.drawRoundRect(r, rad, rad, p); p.shader = null
+                    p.style = Paint.Style.STROKE; p.strokeWidth = dp(1f); p.color = if (on) Style.mix(pal.accent, Color.BLACK, 0.2f) else pal.btnEdge
+                    c.drawRoundRect(r, rad, rad, p); p.style = Paint.Style.FILL
+                    Glyphs.draw(c, tileGlyph(it.id, s), r.centerX(), r.centerY(), min(r.height(), r.width()) * 0.48f,
+                        if (on) Color.WHITE else pal.glyph, if (on) pal.accent else pal.btnBot)
+                    c.restore()
+                    tp.reset(); tp.isAntiAlias = true; tp.textAlign = Paint.Align.CENTER; tp.typeface = fontBold; tp.textSize = dp(11.5f); tp.color = pal.text
+                    c.drawText(tileLabel(it.id, s), r.centerX(), r.bottom + dp(14f), tp)
+                }
+                K_SLIDER -> drawCcSlider(c, it, i, s)
+                K_CHIP -> {
+                    val on = s?.autoBrightness == true
+                    val rad = r.height() / 2
+                    p.reset(); p.isAntiAlias = true; p.color = Color.BLACK
+                    p.shader = if (on) LinearGradient(0f, r.top, 0f, r.bottom, Style.mix(pal.accent, Color.WHITE, 0.3f), pal.accent, Shader.TileMode.CLAMP)
+                    else LinearGradient(0f, r.top, 0f, r.bottom, pal.btnTop, pal.btnBot, Shader.TileMode.CLAMP)
+                    c.drawRoundRect(r, rad, rad, p); p.shader = null
+                    p.style = Paint.Style.STROKE; p.strokeWidth = dp(1f); p.color = if (on) pal.accent else pal.btnEdge; c.drawRoundRect(r, rad, rad, p); p.style = Paint.Style.FILL
+                    tp.reset(); tp.isAntiAlias = true; tp.textAlign = Paint.Align.CENTER; tp.typeface = fontBold; tp.textSize = dp(13f)
+                    tp.color = if (on) Color.WHITE else pal.text
+                    c.drawText("Auto", r.centerX(), r.centerY() + dp(4.5f), tp)
+                }
+                K_BTN -> {
+                    val rad = r.height() / 2
+                    c.save(); if (pressed) c.scale(0.96f, 0.96f, r.centerX(), r.centerY())
+                    p.reset(); p.isAntiAlias = true; p.color = if (pal.dark) 0x40000000 else 0x1A000000
+                    tmp.set(r); tmp.offset(0f, dp(1.5f)); c.drawRoundRect(tmp, rad, rad, p)
+                    p.color = Color.BLACK; p.shader = LinearGradient(0f, r.top, 0f, r.bottom, pal.btnTop, pal.btnBot, Shader.TileMode.CLAMP)
+                    c.drawRoundRect(r, rad, rad, p); p.shader = null
+                    p.style = Paint.Style.STROKE; p.strokeWidth = dp(1f); p.color = pal.btnEdge; c.drawRoundRect(r, rad, rad, p); p.style = Paint.Style.FILL
+                    val g = if (it.id == Controls.QUICK) Glyphs.GRID else Glyphs.GEAR
+                    val label = if (it.id == Controls.QUICK) "Quick settings" else "Settings"
+                    tp.reset(); tp.isAntiAlias = true; tp.textAlign = Paint.Align.LEFT; tp.typeface = fontBold; tp.textSize = dp(13.5f); tp.color = pal.text
+                    val tw = tp.measureText(label) + dp(22f)
+                    val x0 = r.centerX() - tw / 2
+                    Glyphs.draw(c, g, x0 + dp(8f), r.centerY(), dp(16f), pal.glyph, pal.btnBot)
+                    c.drawText(label, x0 + dp(22f), r.centerY() + dp(4.8f), tp)
+                    c.restore()
+                }
+            }
+        }
+        c.restore()
+    }
+
+    private fun drawCcSlider(c: Canvas, it: CcItem, idx: Int, s: CcState?) {
+        val r = it.r
+        val rad = r.height() / 2
+        val bright = it.id == Controls.S_BRIGHT
+        val allowed = !bright || (s?.brightness ?: -1f) >= 0f
+        var v = if (ccSliding == idx) ccSlideVal else if (bright) (s?.brightness ?: 0f) else (s?.volume ?: 0f)
+        v = v.coerceIn(0f, 1f)
+        p.reset(); p.isAntiAlias = true
+        p.color = if (pal.dark) 0x50000000 else 0x1F203040
+        tmp.set(r); tmp.offset(0f, dp(1.5f)); c.drawRoundRect(tmp, rad, rad, p)
+        p.color = Color.BLACK; p.shader = LinearGradient(0f, r.top, 0f, r.bottom, pal.btnBot, pal.btnTop, Shader.TileMode.CLAMP)
+        c.drawRoundRect(r, rad, rad, p); p.shader = null
+        p.style = Paint.Style.STROKE; p.strokeWidth = dp(1f); p.color = pal.btnEdge; c.drawRoundRect(r, rad, rad, p); p.style = Paint.Style.FILL
+        val glyph = if (bright) Glyphs.SUN else if (v <= 0.001f) Glyphs.MUTE else Glyphs.SPEAKER
+        if (!allowed) {
+            Glyphs.draw(c, glyph, r.left + rad, r.centerY(), dp(18f), pal.glyph, pal.btnBot)
+            tp.reset(); tp.isAntiAlias = true; tp.textAlign = Paint.Align.CENTER; tp.typeface = fontBold; tp.textSize = dp(12.5f); tp.color = pal.subtext
+            c.drawText("Touch to allow brightness", r.centerX() + dp(10f), r.centerY() + dp(4.4f), tp)
+            return
+        }
+        val fx = r.left + r.height() + (r.width() - r.height()) * v
+        tmp.set(r.left, r.top, fx, r.bottom)
+        p.color = Color.BLACK; p.shader = LinearGradient(0f, r.top, 0f, r.bottom, Style.mix(pal.accent, Color.WHITE, 0.3f), pal.accent, Shader.TileMode.CLAMP)
+        c.drawRoundRect(tmp, rad, rad, p); p.shader = null
+        Glyphs.draw(c, glyph, r.left + rad, r.centerY(), dp(18f), Color.WHITE, pal.accent)
+        // knob
+        p.color = if (pal.dark) 0x60000000 else 0x33000000; c.drawCircle(fx - rad, r.centerY() + dp(1.5f), rad - dp(3f), p)
+        p.color = Color.WHITE; c.drawCircle(fx - rad, r.centerY(), rad - dp(3.5f), p)
+        tp.reset(); tp.isAntiAlias = true; tp.textAlign = Paint.Align.RIGHT; tp.typeface = fontBold; tp.textSize = dp(12f)
+        tp.color = if (fx > r.right - dp(46f)) Color.WHITE else pal.subtext
+        if (fx < r.right - dp(46f)) c.drawText("${(v * 100).toInt()}%", r.right - dp(14f), r.centerY() + dp(4.3f), tp)
+    }
+
+    private fun drawCcTop(c: Canvas, now: Long, a: Float) {
+        val cx = stage.centerX()
+        tp.reset(); tp.isAntiAlias = true; tp.textAlign = Paint.Align.CENTER
+        tp.typeface = fontBold; tp.textSize = dp(58f); tp.color = Style.alpha(pal.text, a)
+        val ty = stage.top + dp(78f)
+        c.drawText(timeText, cx, ty, tp)
+        tp.typeface = fontReg; tp.textSize = dp(15f); tp.color = Style.alpha(pal.subtext, a)
+        c.drawText(dateLong, cx, ty + dp(26f), tp)
+        // battery bar
+        val bw = dp(150f); val bh = dp(12f); val by = ty + dp(44f)
+        tmp.set(cx - bw / 2, by, cx + bw / 2, by + bh)
+        p.reset(); p.isAntiAlias = true; p.color = Style.alpha(pal.track, a); c.drawRoundRect(tmp, bh / 2, bh / 2, p)
+        val lvl = (battery / 100f).coerceIn(0f, 1f)
+        val bc = when { charging -> 0xFF35C25A.toInt(); battery <= 15 -> 0xFFE84A3F.toInt(); else -> pal.accent }
+        tmp.right = tmp.left + max(bh, bw * lvl); p.color = Style.alpha(bc, a); c.drawRoundRect(tmp, bh / 2, bh / 2, p)
+        tp.typeface = fontBold; tp.textSize = dp(12.5f); tp.color = Style.alpha(pal.subtext, a)
+        c.drawText("$battery%" + if (charging) " · charging" else "", cx, by + bh + dp(17f), tp)
+
+        // now playing
+        val ch = dp(88f)
+        mediaCard.set(stage.left + dp(14f), stage.bottom - ch - dp(12f), stage.right - dp(14f), stage.bottom - dp(12f))
+        p.reset(); p.isAntiAlias = true; p.color = Style.alpha(pal.plate, a * 0.95f)
+        p.setShadowLayer(dp(4f), 0f, dp(1.5f), Style.alpha(pal.shadow, a))
+        c.drawRoundRect(mediaCard, dp(16f), dp(16f), p); p.clearShadowLayer()
+        val m = ccMedia
+        val art = RectF(mediaCard.left + dp(10f), mediaCard.top + dp(10f), mediaCard.left + dp(10f) + ch - dp(20f), mediaCard.bottom - dp(10f))
+        if (m == null) {
+            for (r in mediaBtn) r.setEmpty()
+            p.color = Style.alpha(pal.track, a); c.drawRoundRect(art, dp(10f), dp(10f), p)
+            Glyphs.draw(c, Glyphs.MUSIC, art.centerX(), art.centerY(), art.width() * 0.5f, Style.alpha(pal.glyph, a), pal.track)
+            tp.reset(); tp.isAntiAlias = true; tp.textAlign = Paint.Align.LEFT; tp.typeface = fontBold; tp.textSize = dp(15f); tp.color = Style.alpha(pal.text, a)
+            c.drawText(if (ccMediaAllowed) "Nothing playing" else "See what's playing", art.right + dp(14f), mediaCard.centerY() - dp(2f), tp)
+            tp.typeface = fontReg; tp.textSize = dp(12.5f); tp.color = Style.alpha(pal.subtext, a)
+            c.drawText(if (ccMediaAllowed) "Start some music and it shows up here" else "Touch to allow notification access", art.right + dp(14f), mediaCard.centerY() + dp(17f), tp)
+            return
+        }
+        val ab = m.art
+        if (ab != null) {
+            c.save(); val cp = android.graphics.Path(); cp.addRoundRect(art, dp(10f), dp(10f), android.graphics.Path.Direction.CW); c.clipPath(cp)
+            bmpPaint.alpha = (255 * a).toInt(); c.drawBitmap(ab, null, art, bmpPaint); bmpPaint.alpha = 255
+            c.restore()
+        } else {
+            p.color = Style.alpha(pal.accent, a); c.drawRoundRect(art, dp(10f), dp(10f), p)
+            Glyphs.draw(c, Glyphs.MUSIC, art.centerX(), art.centerY(), art.width() * 0.5f, Style.alpha(Color.WHITE, a), pal.accent)
+        }
+        val bs = dp(36f); val gap = dp(4f)
+        val bx0 = mediaCard.right - dp(10f) - 3 * bs - 2 * gap
+        for (i in 0..2) {
+            val x = bx0 + i * (bs + gap)
+            mediaBtn[i].set(x, mediaCard.centerY() - bs / 2, x + bs, mediaCard.centerY() + bs / 2)
+            val r = mediaBtn[i]
+            val pressed = mediaPress == i
+            c.save(); if (pressed) c.scale(0.9f, 0.9f, r.centerX(), r.centerY())
+            if (i == 1) {
+                p.color = Color.BLACK; p.shader = LinearGradient(0f, r.top, 0f, r.bottom, Style.alpha(Style.mix(pal.accent, Color.WHITE, 0.3f), a), Style.alpha(pal.accent, a), Shader.TileMode.CLAMP)
+                c.drawCircle(r.centerX(), r.centerY(), bs / 2, p); p.shader = null
+            }
+            val g = when (i) { 0 -> Glyphs.PREV; 1 -> if (m.playing) Glyphs.PAUSE else Glyphs.PLAY; else -> Glyphs.NEXT }
+            Glyphs.draw(c, g, r.centerX(), r.centerY(), bs * 0.5f, Style.alpha(if (i == 1) Color.WHITE else pal.glyph, a), pal.accent)
+            c.restore()
+        }
+        val tx = art.right + dp(12f); val tmax = bx0 - tx - dp(6f)
+        tp.reset(); tp.isAntiAlias = true; tp.textAlign = Paint.Align.LEFT; tp.typeface = fontBold; tp.textSize = dp(15f); tp.color = Style.alpha(pal.text, a)
+        c.drawText(TextUtils.ellipsize(m.title, tp, tmax, TextUtils.TruncateAt.END).toString(), tx, mediaCard.centerY() - dp(3f), tp)
+        tp.typeface = fontReg; tp.textSize = dp(12.5f); tp.color = Style.alpha(pal.subtext, a)
+        c.drawText(TextUtils.ellipsize(m.artist, tp, tmax, TextUtils.TruncateAt.END).toString(), tx, mediaCard.centerY() + dp(15f), tp)
     }
 }
