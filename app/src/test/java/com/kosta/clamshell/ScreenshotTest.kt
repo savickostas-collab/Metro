@@ -67,6 +67,28 @@ class ScreenshotTest {
         render("17_notes", v) { v.debugScribble() }
     }
 
+    @Test fun player() {
+        val act = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val np = NowPlaying(act)
+        // a made-up cover: diagonal colour blocks
+        val art = Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888)
+        val c = Canvas(art); c.drawColor(0xFFF2A541.toInt())
+        val pp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        pp.color = 0xFFD7263D.toInt(); c.drawCircle(200f, 110f, 80f, pp)
+        pp.color = 0xFF1B998B.toInt(); c.drawRect(0f, 200f, 300f, 300f, pp)
+        np.fake = NowPlaying.Fake("Midnight Drive", "The Example Band", "Neon Roads", "Spotify", 214000, 81000, true, art)
+        val host = object : PlayerView.Host {
+            override fun sfx(id: Int) {}; override fun close() {}; override fun volume() = 0.6f; override fun setVolume(v: Float) {}
+            override fun allowAccess() {}; override fun openMusicApp() {}
+        }
+        val v = PlayerView(act, host, np)
+        v.applyTheme(Style.SHELLS[7], Themes.BUILTIN[2], false, false)
+        render("18_player", v)
+        val v2 = PlayerView(act, host, NowPlaying(act).also { it.fake = null })
+        v2.applyTheme(Style.SHELLS[1], Themes.BUILTIN[0], false, false)
+        render("18b_player_empty", v2)
+    }
+
     @Test fun systemIcons() {
         val roles = SystemIcons.Role.values()
         val sz = 200; val g = 24; val cols = 6

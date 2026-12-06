@@ -426,7 +426,7 @@ object SystemIcons {
 object Stickers {
     enum class Kind(val color: Int) {
         PHONE(0xFF34B95A.toInt()), MESSAGES(0xFF13B3A5.toInt()), CONTACTS(0xFFF58C1F.toInt()),
-        BROWSER(0xFF2F7FEA.toInt()), CAMERA(0xFFE2B007.toInt()), NOTES(0xFFE85D8A.toInt())
+        BROWSER(0xFF2F7FEA.toInt()), CAMERA(0xFFE2B007.toInt()), NOTES(0xFFE85D8A.toInt()), MUSIC(0xFF8A5CF0.toInt())
     }
 
     fun render(kind: Kind, px: Int): Bitmap {
@@ -512,6 +512,17 @@ object Stickers {
                 val tip = Path(); tip.moveTo(15.6f, 19.4f); tip.lineTo(19.4f, 19.4f); tip.lineTo(17.5f, 22.6f); tip.close()
                 c.drawPath(tip, solid)
                 c.restore()
+            }
+            Kind.MUSIC -> {
+                // a record with a note on its label
+                both(Path().apply { addCircle(12f, 12f, 9.6f, Path.Direction.CW) })
+                line.strokeWidth = 1.2f
+                c.drawCircle(12f, 12f, 6.8f, line)
+                c.drawCircle(12f, 12f, 4.4f, solid)
+                fill.color = Color.WHITE
+                c.drawCircle(11.1f, 13.6f, 1.25f, fill)
+                c.drawRect(11.9f, 9.3f, 12.7f, 13.6f, fill)
+                c.drawRect(11.9f, 9.3f, 14.4f, 10.2f, fill)
             }
             Kind.CAMERA -> {
                 both(Path().apply { addRoundRect(RectF(8f, 3.6f, 16f, 8f), 1.4f, 1.4f, Path.Direction.CW) })
