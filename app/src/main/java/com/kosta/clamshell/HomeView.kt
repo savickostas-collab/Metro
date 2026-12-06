@@ -277,14 +277,14 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
 
 
     override fun layoutContent() {
-        strip.set(botScreen.left, botScreen.top, botScreen.right, botScreen.top + dp(58f))
+        strip.set(botScreen.left, botScreen.top, botScreen.right, botScreen.top + dp(44f))
         footer.set(botScreen.left, botScreen.bottom - dp(50f), botScreen.right, botScreen.bottom)
         grid.set(botScreen.left, strip.bottom, botScreen.right, footer.top)
 
-        val b = dp(40f); val cy = strip.centerY() - dp(2f)
+        val b = dp(32f); val cy = strip.centerY() - dp(1.5f)
         appletRects[0].set(strip.left + dp(8f), cy - b / 2, strip.left + dp(8f) + b, cy + b / 2)
         appletRects[6].set(strip.right - dp(8f) - b, cy - b / 2, strip.right - dp(8f), cy + b / 2)
-        val midL = appletRects[0].right + dp(24f); val midR = appletRects[6].left - dp(24f)
+        val midL = appletRects[0].right + dp(20f); val midR = appletRects[6].left - dp(20f)
         val gap = ((midR - midL - 5 * b) / 4f).coerceIn(dp(2f), dp(14f))
         val total = 5 * b + 4 * gap
         val sx = (midL + midR) / 2f - total / 2f
@@ -304,7 +304,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
 
         layoutZones()
         layoutGrid()
-        buildAppletIcons((b + dp(12f)).toInt())
+        buildAppletIcons((b + dp(8f)).toInt())
         bigSize = 0
     }
 
@@ -892,18 +892,18 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         c.drawRect(strip.left, strip.bottom, strip.right, strip.bottom + dp(3f), p)
 
         // side panels with their plain glyphs
-        panelL.set(strip.left - dp(2f), strip.top, appletRects[0].right + dp(14f), strip.bottom - dp(5f))
-        panelR.set(appletRects[6].left - dp(14f), strip.top, strip.right + dp(2f), strip.bottom - dp(5f))
+        panelL.set(strip.left - dp(2f), strip.top, appletRects[0].right + dp(12f), strip.bottom - dp(4f))
+        panelR.set(appletRects[6].left - dp(12f), strip.top, strip.right + dp(2f), strip.bottom - dp(4f))
         drawPanel(c, panelL, true); drawPanel(c, panelR, false)
         val ink = Style.mix(pal.accent, pal.glyph, 0.35f)
         for ((i, r) in listOf(0 to panelL, 6 to panelR)) {
             val pressed = pressedButton == i
             val cx = if (i == 0) appletRects[0].centerX() else appletRects[6].centerX()
-            Glyphs.draw(c, APPLET_GLYPH[i], cx, r.centerY() + if (pressed) dp(1f) else 0f, dp(26f), if (pressed) pal.accent else ink, pal.btnBot)
+            Glyphs.draw(c, APPLET_GLYPH[i], cx, r.centerY() + if (pressed) dp(1f) else 0f, dp(21f), if (pressed) pal.accent else ink, pal.btnBot)
             if (i == 6 && notifCount > 0) {
-                val bx = cx + dp(11f); val by = r.centerY() - dp(10f)
-                p.color = 0xFFFF4A3D.toInt(); c.drawCircle(bx, by, dp(8f), p)
-                tp.reset(); tp.isAntiAlias = true; tp.textAlign = Paint.Align.CENTER; tp.typeface = fontBold; tp.textSize = dp(10.5f); tp.color = Color.WHITE
+                val bx = cx + dp(9f); val by = r.centerY() - dp(8f)
+                p.color = 0xFFFF4A3D.toInt(); c.drawCircle(bx, by, dp(7f), p)
+                tp.reset(); tp.isAntiAlias = true; tp.textAlign = Paint.Align.CENTER; tp.typeface = fontBold; tp.textSize = dp(9.5f); tp.color = Color.WHITE
                 c.drawText(if (notifCount > 9) "9+" else notifCount.toString(), bx, by + dp(3.7f), tp)
             }
         }
@@ -911,7 +911,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         for (i in 1..5) {
             val bmp = stickerBmps[i - 1] ?: continue
             val r = appletRects[i]
-            val grow = dp(6f)
+            val grow = dp(4f)
             tmp.set(r.left - grow, r.top - grow, r.right + grow, r.bottom + grow)
             c.save()
             if (pressedButton == i) c.scale(0.88f, 0.88f, tmp.centerX(), tmp.centerY())
