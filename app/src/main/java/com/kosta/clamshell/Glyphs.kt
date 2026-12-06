@@ -46,6 +46,10 @@ object Glyphs {
     const val PREV = 34
     const val NEXT = 35
     const val PAUSE = 36
+    const val PEN = 37
+    const val ERASER = 38
+    const val UNDO = 39
+    const val NOTES = 40
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val hole = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -275,6 +279,30 @@ object Glyphs {
             PAUSE -> {
                 r.set(6.2f, 4.5f, 10.2f, 19.5f); c.drawRoundRect(r, 1.2f, 1.2f, fill)
                 r.set(13.8f, 4.5f, 17.8f, 19.5f); c.drawRoundRect(r, 1.2f, 1.2f, fill)
+            }
+            PEN -> {
+                c.save(); c.rotate(45f, 12f, 12f)
+                r.set(9.6f, 2.5f, 14.4f, 16.5f); c.drawRoundRect(r, 1.2f, 1.2f, fill)
+                val t = Path(); t.moveTo(9.6f, 17.3f); t.lineTo(14.4f, 17.3f); t.lineTo(12f, 22f); t.close(); c.drawPath(t, fill)
+                c.restore()
+            }
+            ERASER -> {
+                c.save(); c.rotate(-40f, 12f, 12f)
+                r.set(4.5f, 8f, 19.5f, 16f); c.drawRoundRect(r, 2f, 2f, stroke)
+                r.set(4.5f, 8f, 10.5f, 16f); c.drawRoundRect(r, 2f, 2f, fill)
+                c.restore()
+                c.drawLine(9f, 20.5f, 20f, 20.5f, stroke)
+            }
+            UNDO -> {
+                stroke.strokeWidth = 2.2f
+                val a = Path(); a.moveTo(8f, 9f); a.lineTo(15f, 9f); a.cubicTo(18.5f, 9f, 20.5f, 11.5f, 20.5f, 14.25f); a.cubicTo(20.5f, 17f, 18.5f, 19.5f, 15f, 19.5f); a.lineTo(10f, 19.5f)
+                c.drawPath(a, stroke)
+                val h = Path(); h.moveTo(3.5f, 9f); h.lineTo(9f, 4.2f); h.lineTo(9f, 13.8f); h.close(); c.drawPath(h, fill)
+            }
+            NOTES -> {
+                stroke.strokeWidth = 2f
+                r.set(4f, 3f, 18f, 21f); c.drawRoundRect(r, 2f, 2f, stroke)
+                c.drawLine(7.5f, 8f, 14.5f, 8f, stroke); c.drawLine(7.5f, 12f, 14.5f, 12f, stroke); c.drawLine(7.5f, 16f, 11.5f, 16f, stroke)
             }
             CLOCK -> {
                 stroke.strokeWidth = 2f

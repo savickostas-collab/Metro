@@ -76,6 +76,10 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         const val APPLET_CAMERA = 5
         const val APPLET_NOTIFS = 6
         const val APPLET_CLOCK = 7
+        const val APPLET_NOTES = 8
+        /** Strip order: brightness, the stickers (Notes first), notifications. */
+        private val STRIP_MIDDLE = intArrayOf(APPLET_NOTES, 1, 2, 3, 4, 5)
+        private val STRIP_ALL = intArrayOf(0, APPLET_NOTES, 1, 2, 3, 4, 5, 6)
 
         const val NET_NONE = ConsoleView.NET_NONE
         const val NET_WIFI = ConsoleView.NET_WIFI
@@ -128,7 +132,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     // ------------------------------------------------------------------ geometry
     private val plate = RectF()
     private val strip = RectF(); private val grid = RectF(); private val footer = RectF()
-    private val appletRects = Array(7) { RectF() }
+    private val appletRects = Array(9) { RectF() }
     private val zoomOut = RectF(); private val zoomIn = RectF(); private val track = RectF()
     private val pillR = RectF(); private val openR = RectF(); private val appsR = RectF()
 
@@ -298,12 +302,13 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         appletRects[0].set(strip.left + dp(8f), cy - b / 2, strip.left + dp(8f) + b, cy + b / 2)
         appletRects[6].set(strip.right - dp(8f) - b, cy - b / 2, strip.right - dp(8f), cy + b / 2)
         val midL = appletRects[0].right + dp(20f); val midR = appletRects[6].left - dp(20f)
-        val gap = ((midR - midL - 5 * b) / 4f).coerceIn(dp(2f), dp(14f))
-        val total = 5 * b + 4 * gap
+        val n = STRIP_MIDDLE.size
+        val gap = ((midR - midL - n * b) / (n - 1f)).coerceIn(dp(2f), dp(14f))
+        val total = n * b + (n - 1) * gap
         val sx = (midL + midR) / 2f - total / 2f
-        for (i in 0 until 5) {
+        for (i in 0 until n) {
             val l = sx + i * (b + gap)
-            appletRects[i + 1].set(l, cy - b / 2, l + b, cy + b / 2)
+            appletRects[STRIP_MIDDLE[i]].set(l, cy - b / 2, l + b, cy + b / 2)
         }
 
         val zw = dp(32f); val zh = dp(28f); val fy = footer.centerY()
@@ -485,6 +490,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     override fun bottomScroll(): Float { val ms = maxScroll(); return if (ms > 0f) scrollPos / ms else 0f }
 
     override fun drawOverlay(c: Canvas, now: Long) {
+        drawPenCursor(c)
         drawFloating(c, now)
         drawFlash(c, now)
     }
@@ -913,8 +919,8 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     }
 
     // Sticker icons in the middle of the strip; brightness and notifications sit on side panels
-    private val STICKER = arrayOf(Stickers.Kind.PHONE, Stickers.Kind.MESSAGES, Stickers.Kind.CONTACTS, Stickers.Kind.BROWSER, Stickers.Kind.CAMERA)
-    private val stickerBmps = arrayOfNulls<Bitmap>(5)
+    private val STICKER = arrayOf(Stickers.Kind.NOTES, Stickers.Kind.PHONE, Stickers.Kind.MESSAGES, Stickers.Kind.CONTACTS, Stickers.Kind.BROWSER, Stickers.Kind.CAMERA)
+    private val stickerBmps = arrayOfNulls<Bitmap>(6)
     private var stickerPx = 0
     private val panelL = RectF(); private val panelR = RectF()
     private val panelPath = android.graphics.Path()
@@ -922,7 +928,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     private fun buildAppletIcons(px: Int) {
         if (px <= 0 || px == stickerPx) return
         stickerPx = px
-        for (i in 0 until 5) { stickerBmps[i]?.recycle(); stickerBmps[i] = Stickers.render(STICKER[i], px) }
+        for (i in STICKER.indices) { stickerBmps[i]?.recycle(); stickerBmps[i] = Stickers.render(STICKER[i], px) }
     }
 
     private fun drawPanel(c: Canvas, r: RectF, left: Boolean) {
@@ -963,8 +969,8 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
             }
         }
         // stickers
-        for (i in 1..5) {
-            val bmp = stickerBmps[i - 1] ?: continue
+        for ((si, i) in STRIP_MIDDLE.withIndex()) {
+            val bmp = stickerBmps[si] ?: continue
             val r = appletRects[i]
             val grow = dp(4f)
             tmp.set(r.left - grow, r.top - grow, r.right + grow, r.bottom + grow)
@@ -1298,7 +1304,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     }
 
     private fun buttonAt(x: Float, y: Float): Int {
-        if (!ccOpen) for (i in 0 until 7) { tmp.set(appletRects[i]); tmp.inset(-dp(3f), -dp(4f)); if (tmp.contains(x, y)) return i }
+        if (!ccOpen) for (i in STRIP_ALL) { tmp.set(appletRects[i]); tmp.inset(-dp(3f), -dp(4f)); if (tmp.contains(x, y)) return i }
         tmp.set(zoomOut); tmp.inset(-dp(2f), -dp(6f)); if (tmp.contains(x, y)) return B_ZOOM_OUT
         tmp.set(zoomIn); tmp.inset(-dp(2f), -dp(6f)); if (tmp.contains(x, y)) return B_ZOOM_IN
         tmp.set(openR); tmp.inset(0f, -dp(6f)); if (tmp.contains(x, y)) return B_OPEN
@@ -1310,7 +1316,7 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
         if (ccOpen) openCc(false)
         when (id) {
             APPLET_QS -> openCc(true)
-            in 1..6 -> { host.sfx(Sfx.BUTTON); host.applet(id) }
+            in 1..6, APPLET_NOTES -> { host.sfx(Sfx.BUTTON); host.applet(id) }
             B_SELECT -> { host.sfx(Sfx.BUTTON); host.openSettings() }
             B_HOME -> homePressed()
             B_START -> { val k = selectedKey; if (k != null) launch(k) else host.sfx(Sfx.NOPE) }
@@ -1330,6 +1336,53 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
     }
 
     // ================================================================== touch
+
+    // ================================================================== S Pen
+
+    private fun isPen(e: MotionEvent): Boolean {
+        val t = e.getToolType(0)
+        return t == MotionEvent.TOOL_TYPE_STYLUS || t == MotionEvent.TOOL_TYPE_ERASER
+    }
+    private fun penButton(e: MotionEvent) = (e.buttonState and (MotionEvent.BUTTON_STYLUS_PRIMARY or MotionEvent.BUTTON_STYLUS_SECONDARY)) != 0
+
+    private var penHover = false
+    private var penX = 0f; private var penY = 0f
+    private var penHoverKey: String? = null
+
+    /** Hovering the pen over an icon selects it, like pointing at it with the stylus. */
+    override fun onHoverEvent(e: MotionEvent): Boolean {
+        if (!isPen(e)) return super.onHoverEvent(e)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                penHover = true; penX = e.x; penY = e.y
+                if (mode == M_NONE && launchKey == null && !ccOpen) {
+                    val key = when {
+                        drawerOpen && grid.contains(e.x, e.y) -> drawerIndexAt(e.x, e.y).let { if (it >= 0) drawerApps.getOrNull(it)?.key else null }
+                        !drawerOpen && grid.contains(e.x, e.y) -> slotAt(e.x, e.y).let { if (it >= 0) slots.getOrNull(it) else null }
+                        else -> null
+                    }
+                    if (key != null && apps[key] != null && key != penHoverKey) {
+                        penHoverKey = key
+                        if (key != selectedKey) { select(key); host.sfx(Sfx.TICK) }
+                    }
+                    if (key == null) penHoverKey = null
+                }
+            }
+            MotionEvent.ACTION_HOVER_EXIT -> { penHover = false; penHoverKey = null }
+        }
+        invalidate()
+        return true
+    }
+
+    private fun drawPenCursor(c: Canvas) {
+        if (!penHover || mode != M_NONE) return
+        p.style = Paint.Style.FILL; p.shader = null
+        p.color = Style.alpha(pal.accent, 0.22f); c.drawCircle(penX, penY, dp(11f), p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = dp(2f); p.color = pal.accent
+        c.drawCircle(penX, penY, dp(11f), p)
+        p.style = Paint.Style.FILL; p.color = Color.WHITE; c.drawCircle(penX, penY, dp(2.5f), p)
+        p.color = pal.accent; c.drawCircle(penX, penY, dp(1.5f), p)
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -1356,7 +1409,11 @@ class HomeView(context: Context, private val host: Host) : ConsoleView(context) 
                     grid.contains(x, y) -> {
                         mode = M_PRESS
                         pressSlot = if (wasFlinging) -1 else slotAt(x, y)
-                        if (pressSlot >= 0) postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+                        if (pressSlot >= 0) {
+                            // S Pen button held: pick the icon up at once (move it, or drop it on Info / Change icon / Uninstall)
+                            if (isPen(e) && penButton(e)) startDrag()
+                            else postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+                        }
                     }
                     topScreen.contains(x, y) || stage.contains(x, y) -> mode = M_TOP
                     else -> mode = M_NONE

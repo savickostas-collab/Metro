@@ -60,6 +60,13 @@ class ScreenshotTest {
         "Weather" to SystemIcons.Role.WEATHER,
     )
 
+    @Test fun notes() {
+        val act = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val v = NotesView(act, object : NotesView.Host { override fun sfx(id: Int) {}; override fun close() {} })
+        v.applyTheme(Style.SHELLS[5], Themes.BUILTIN[0], false, false)
+        render("17_notes", v) { v.debugScribble() }
+    }
+
     @Test fun systemIcons() {
         val roles = SystemIcons.Role.values()
         val sz = 200; val g = 24; val cols = 6

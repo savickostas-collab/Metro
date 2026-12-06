@@ -332,6 +332,7 @@ class HomeActivity : Activity(), HomeView.Host {
             HomeView.APPLET_BROWSER -> Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
             HomeView.APPLET_CAMERA -> Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
             HomeView.APPLET_CLOCK -> Intent(AlarmClock.ACTION_SHOW_ALARMS)
+            HomeView.APPLET_NOTES -> Intent(this, NotesActivity::class.java)
             else -> null
         }
         intent ?: return

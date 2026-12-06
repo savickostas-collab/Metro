@@ -426,7 +426,7 @@ object SystemIcons {
 object Stickers {
     enum class Kind(val color: Int) {
         PHONE(0xFF34B95A.toInt()), MESSAGES(0xFF13B3A5.toInt()), CONTACTS(0xFFF58C1F.toInt()),
-        BROWSER(0xFF2F7FEA.toInt()), CAMERA(0xFFE2B007.toInt())
+        BROWSER(0xFF2F7FEA.toInt()), CAMERA(0xFFE2B007.toInt()), NOTES(0xFFE85D8A.toInt())
     }
 
     fun render(kind: Kind, px: Int): Bitmap {
@@ -497,6 +497,21 @@ object Stickers {
                 c.drawLine(2.6f, 12f, 21.4f, 12f, line)
                 c.drawLine(4.2f, 7.6f, 19.8f, 7.6f, line)
                 c.drawLine(4.2f, 16.4f, 19.8f, 16.4f, line)
+            }
+            Kind.NOTES -> {
+                c.save(); c.rotate(-8f, 12f, 12f)
+                both(Path().apply { addRoundRect(RectF(4f, 2.8f, 18.5f, 21.2f), 2.4f, 2.4f, Path.Direction.CW) })
+                line.strokeWidth = 1.7f
+                c.drawLine(7.4f, 8.2f, 15f, 8.2f, line); c.drawLine(7.4f, 12.2f, 15f, 12.2f, line); c.drawLine(7.4f, 16.2f, 11.6f, 16.2f, line)
+                c.restore()
+                // a pen resting across the page
+                c.save(); c.rotate(42f, 17.5f, 15f)
+                line.strokeWidth = 2.1f
+                val pen = Path().apply { addRoundRect(RectF(15.6f, 7.2f, 19.4f, 19f), 1.2f, 1.2f, Path.Direction.CW) }
+                c.drawPath(pen, fill); c.drawPath(pen, line)
+                val tip = Path(); tip.moveTo(15.6f, 19.4f); tip.lineTo(19.4f, 19.4f); tip.lineTo(17.5f, 22.6f); tip.close()
+                c.drawPath(tip, solid)
+                c.restore()
             }
             Kind.CAMERA -> {
                 both(Path().apply { addRoundRect(RectF(8f, 3.6f, 16f, 8f), 1.4f, 1.4f, Path.Direction.CW) })
