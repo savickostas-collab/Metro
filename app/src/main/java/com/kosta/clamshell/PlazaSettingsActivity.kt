@@ -88,8 +88,8 @@ class PlazaSettingsActivity : Activity() {
             val opts = (PlazaView.MIN_ROWS..PlazaView.MAX_ROWS).toList()
             pick("Icon rows", opts.map { "$it rows" }, opts.indexOf(prefs.rows)) { prefs.rows = opts[it] }
         }
-        row(card, "People per app", "${prefs.crowd}", last = true) {
-            pick("People per app", (1..4).map { if (it == 1) "1 person" else "$it people" }, prefs.crowd - 1) { prefs.crowd = it + 1 }
+        row(card, "Pals per app", "${prefs.crowd}", last = true) {
+            pick("Pals per app", (1..4).map { if (it == 1) "1 pal" else "$it pals" }, prefs.crowd - 1) { prefs.crowd = it + 1 }
         }
 
         section("Sound")

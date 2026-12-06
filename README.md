@@ -24,7 +24,7 @@ Plain Kotlin + framework Views, no libraries.
 - Self-updater: checks this repo's `clamshell-v<build>` releases.
 - **Plaza**: a second launcher inside Clamshell. Tap the round TV button left of SELECT (or the CLAMSHELL
   button on the Plaza's controller) to swap. The phone becomes a TV with a tablet controller in front:
-  - TV: a little town square where people hang around in groups, each by the glowing stand of an app you use a lot.
+  - TV: a little town square where pals hang around in groups, each by the glowing stand of an app you use a lot.
     Pick an app and it floats up over the fountain; tap again (or Open) to start it. Swipe down for notifications.
   - Controller: glossy framed icons on swipeable pages, glossy quick buttons along the top, Open bar below.
     Hold an icon to move it (hold at the side to change page), or drop it on App info / Uninstall.

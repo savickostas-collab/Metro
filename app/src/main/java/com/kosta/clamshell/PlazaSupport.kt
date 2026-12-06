@@ -10,6 +10,7 @@ import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlin.random.Random
 
 /**
  * Settings for the Plaza, the second launcher inside Clamshell. Kept in their own file so the
@@ -277,31 +278,22 @@ class PlazaSounds(private val ctx: Context, private val prefs: PlazaPrefs) {
     fun release() = pool.release()
 }
 
-/** What a person looks like; picked once from a seed so the same app keeps the same faces. */
+/** What a pal looks like; picked once from a seed so the same app keeps the same friends. */
 class PalLook(seed: Int) {
-    private val r = kotlin.random.Random(seed)
+    private val r = Random(seed)
     val skin = SKINS[r.nextInt(SKINS.size)]
     val shirt = SHIRTS[r.nextInt(SHIRTS.size)]
-    val pants = PANTS[r.nextInt(PANTS.size)]
-    val shoes = SHOES[r.nextInt(SHOES.size)]
     val hair = HAIRS[r.nextInt(HAIRS.size)]
-    val eyes = EYES[r.nextInt(EYES.size)]
-    val hairStyle = r.nextInt(8)
-    val capColor = SHIRTS[(SHIRTS.indexOf(shirt) + 3 + r.nextInt(5)) % SHIRTS.size]
-    val height = 0.92f + r.nextFloat() * 0.16f
-    val width = 0.92f + r.nextFloat() * 0.18f
-    val browTilt = (r.nextFloat() - 0.5f) * 0.8f
+    val hairStyle = r.nextInt(5)
+    val height = 0.9f + r.nextFloat() * 0.25f
+    val width = 0.9f + r.nextFloat() * 0.2f
     val glasses = r.nextInt(6) == 0
-    val mustache = hairStyle in intArrayOf(0, 1, 5, 7) && r.nextInt(7) == 0
 
     companion object {
         private fun c(v: Long) = v.toInt()
-        val SKINS = intArrayOf(c(0xFFFFE3CC), c(0xFFF7CFAE), c(0xFFE8B48A), c(0xFFC98E62), c(0xFF9A6440), c(0xFF6E4429), c(0xFFFFD9BD))
-        val SHIRTS = intArrayOf(c(0xFFE8455A), c(0xFF2E8BEA), c(0xFF3DBB63), c(0xFFFFB52E), c(0xFF8E5BE0), c(0xFFFF7A45),
-            c(0xFF14B3A3), c(0xFFF0559F), c(0xFF34557F), c(0xFFF4F6F8), c(0xFF2D3142), c(0xFF8CCBFF))
-        val PANTS = intArrayOf(c(0xFF2F3E5C), c(0xFF3C4B6E), c(0xFF5B4636), c(0xFF2A2C33), c(0xFF6B7684), c(0xFFC2A57E))
-        val SHOES = intArrayOf(c(0xFF2A2A2E), c(0xFFF2F2F2), c(0xFF7A4A2A), c(0xFFD9473F))
-        val HAIRS = intArrayOf(c(0xFF2B1B12), c(0xFF5A3825), c(0xFF8B5A2B), c(0xFFD9AE62), c(0xFF151517), c(0xFFB0442C), c(0xFF77777F), c(0xFFF0DDB0))
-        val EYES = intArrayOf(c(0xFF4B3426), c(0xFF2E6FB0), c(0xFF3F7D4A), c(0xFF3A2B22))
+        val SKINS = intArrayOf(c(0xFFFFE0C4), c(0xFFF5CBA7), c(0xFFE0A97E), c(0xFFC68642), c(0xFF8D5524), c(0xFFFFD7B5))
+        val SHIRTS = intArrayOf(c(0xFFE84A5F), c(0xFF2A9DF4), c(0xFF55C35A), c(0xFFFFB627), c(0xFF9B5DE5), c(0xFFFF7F50),
+            c(0xFF00B4A6), c(0xFFF15BB5), c(0xFF3D5A80), c(0xFFFFFFFF), c(0xFF2B2D42), c(0xFFA3D9FF))
+        val HAIRS = intArrayOf(c(0xFF2B1B10), c(0xFF5A3825), c(0xFF8B5A2B), c(0xFFD6A55B), c(0xFF1C1C1C), c(0xFFB5462E), c(0xFF6E6E78))
     }
 }

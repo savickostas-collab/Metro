@@ -883,243 +883,92 @@ class PlazaView(context: Context, private val host: Host) : View(context), Statu
         c.restore()
     }
 
-    // ---------------------------------------------------------------- people
-
-    private val limb = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private val headOval = RectF()
-
-    private fun ink(col: Int) = Style.mix(col, 0xFF1A1420.toInt(), 0.55f)
-
-    /** A limb: an outlined round-capped stroke. */
-    private fun drawLimb(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, w: Float, col: Int, edge: Float) {
-        limb.color = ink(col); limb.strokeWidth = w + edge * 2; c.drawLine(x0, y0, x1, y1, limb)
-        limb.color = col; limb.strokeWidth = w; c.drawLine(x0, y0, x1, y1, limb)
-    }
-
-    private fun outlined(c: Canvas, draw: (Paint) -> Unit, col: Int, edge: Float, shade: Shader? = null) {
-        p.style = Paint.Style.FILL
-        if (shade != null) { p.color = Color.BLACK; p.shader = shade } else p.color = col
-        draw(p); p.shader = null
-        line.color = ink(col); line.strokeWidth = edge; draw(line)
-    }
-
-    /**
-     * One person: big friendly head, simple body, clean outlines. Built from a [PalLook] so each
-     * app's group always has the same faces. Turns 3/4 toward where they're walking.
-     */
     private fun drawPal(c: Canvas, now: Long, t: Float, pal: Pal) {
         val sc = wscale(pal.v)
-        val look = pal.look
-        val u = dp(1f) * sc * look.height
         val x = wx(pal.u, pal.v); val ground = wy(pal.v)
+        val look = pal.look
+        val h = dp(30f) * sc * look.height
+        val w = dp(15f) * sc * look.width
         val born = easeOutBack(((now - pal.bornAt) / 380f).coerceIn(0f, 1f))
         if (born <= 0.01f) return
         val hopT = (now - pal.hopAt) / 520f
-        val hop = if (hopT in 0f..1f) sin(hopT * PI.toFloat()) * 11f * u else 0f
-        val step = if (pal.walking) sin(pal.phase) else 0f
-        val bounce = if (pal.walking) abs(cos(pal.phase)) * 1.4f * u else sin(t * 2.2f + look.height * 9f) * 0.35f * u
-        val gy = ground - hop - bounce
-        val f = pal.facing
-        val edge = max(0.75f * u, 1f)
-        val bw = look.width
+        val hop = if (hopT in 0f..1f) sin(hopT * PI.toFloat()) * dp(12f) * sc else 0f
+        val walkBob = if (pal.walking) abs(sin(pal.phase)) * dp(2.2f) * sc else sin(t * 2.4f + pal.look.height * 9f) * dp(0.6f) * sc
+        val by = ground - hop - walkBob
 
-        // shadow on the ground
+        // shadow
         p.style = Paint.Style.FILL; p.shader = null
-        p.color = Style.alpha(Color.BLACK, 0.22f * (1f - (hop / (14f * u)).coerceIn(0f, 0.7f)))
-        tmp.set(x - 8f * u, ground - 2f * u, x + 8f * u, ground + 2.2f * u); c.drawOval(tmp, p)
+        p.color = Style.alpha(Color.BLACK, 0.2f * (1f - hop / (dp(30f) * sc)))
+        tmp.set(x - w * 0.62f, ground - dp(2.2f) * sc, x + w * 0.62f, ground + dp(2.2f) * sc); c.drawOval(tmp, p)
 
         c.save(); c.scale(born, born, x, ground)
-
-        val hipY = gy - 12.5f * u
-        val shoulderY = gy - 24.5f * u
-        val headY = gy - 33.5f * u
-        val chosen = selectedKey != null && spots.getOrNull(pal.spot)?.key == selectedKey
-
-        // long hair falls behind the body
-        if (look.hairStyle == 3) {
-            outlined(c, { pp -> tmp.set(x - 8.6f * u, headY - 6f * u, x + 8.6f * u, shoulderY + 3.5f * u); c.drawRoundRect(tmp, 6f * u, 6f * u, pp) }, look.hair, edge)
-        }
-
-        // legs and shoes
-        val legW = 4.4f * u
-        for (side in intArrayOf(-1, 1)) {
-            val swing = step * 3.2f * u * side
-            val hx = x + side * 2.5f * u * bw
-            val fx = hx + swing
-            drawLimb(c, hx, hipY, fx, gy - 2.4f * u, legW, look.pants, edge)
-            outlined(c, { pp -> tmp.set(fx - 3f * u + f * 0.9f * u, gy - 3.6f * u, fx + 3f * u + f * 0.9f * u, gy + 0.2f * u); c.drawRoundRect(tmp, 1.8f * u, 1.8f * u, pp) }, look.shoes, edge)
-        }
-
-        // torso: shoulders a bit wider than the hips
-        path.reset()
-        val sw = 6.8f * u * bw; val hw = 5.6f * u * bw
-        path.moveTo(x - sw + 1.5f * u, shoulderY)
-        path.lineTo(x + sw - 1.5f * u, shoulderY)
-        path.quadTo(x + sw, shoulderY, x + sw, shoulderY + 2f * u)
-        path.lineTo(x + hw, hipY + 1.2f * u)
-        path.quadTo(x + hw, hipY + 2.2f * u, x + hw - 1.5f * u, hipY + 2.2f * u)
-        path.lineTo(x - hw + 1.5f * u, hipY + 2.2f * u)
-        path.quadTo(x - hw, hipY + 2.2f * u, x - hw, hipY + 1.2f * u)
-        path.lineTo(x - sw, shoulderY + 2f * u)
-        path.quadTo(x - sw, shoulderY, x - sw + 1.5f * u, shoulderY)
-        path.close()
-        val shirtShade = LinearGradient(x - sw, 0f, x + sw, 0f,
-            intArrayOf(Style.mix(look.shirt, Color.WHITE, 0.22f), look.shirt, Style.mix(look.shirt, Color.BLACK, 0.18f)),
-            floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-        outlined(c, { pp -> c.drawPath(path, pp) }, look.shirt, edge, shirtShade)
-        // collar
-        p.color = look.skin
-        tmp.set(x - 2.2f * u, shoulderY - 0.4f * u, x + 2.2f * u, shoulderY + 1.8f * u); c.drawOval(tmp, p)
-
-        // arms: swing while walking; the right one waves when their app is picked
-        val armW = 3.4f * u
-        for (side in intArrayOf(-1, 1)) {
-            val sx = x + side * (sw - 0.6f * u)
-            val sy = shoulderY + 1.6f * u
-            val (hx, hy) = if (chosen && side == 1) {
-                (x + 9.5f * u + sin(t * 14f) * 1.2f * u) to (headY - 4f * u)
-            } else (sx + side * 1.4f * u - step * 2.6f * u * side) to (hipY + 0.5f * u)
-            drawLimb(c, sx, sy, (sx + hx) / 2f, (sy + hy) / 2f, armW, look.shirt, edge)
-            drawLimb(c, (sx + hx) / 2f, (sy + hy) / 2f, hx, hy, armW * 0.85f, look.skin, edge)
-            outlined(c, { pp -> c.drawCircle(hx, hy, 1.9f * u, pp) }, look.skin, edge)
-        }
-
+        // feet
+        val step = if (pal.walking) sin(pal.phase) * w * 0.22f else 0f
+        p.color = 0xFF3A3F47.toInt()
+        tmp.set(x - w * 0.42f + step, by - dp(3.2f) * sc, x - w * 0.04f + step, by + dp(0.6f) * sc); c.drawRoundRect(tmp, dp(2f), dp(2f), p)
+        tmp.set(x + w * 0.04f - step, by - dp(3.2f) * sc, x + w * 0.42f - step, by + dp(0.6f) * sc); c.drawRoundRect(tmp, dp(2f), dp(2f), p)
+        // body
+        val bodyTop = by - h * 0.62f
+        tmp.set(x - w / 2, bodyTop, x + w / 2, by - dp(2.4f) * sc)
+        p.color = Color.BLACK; p.shader = LinearGradient(0f, tmp.top, 0f, tmp.bottom, Style.mix(look.shirt, Color.WHITE, 0.18f), Style.mix(look.shirt, Color.BLACK, 0.12f), Shader.TileMode.CLAMP)
+        c.drawRoundRect(tmp, w * 0.45f, w * 0.45f, p); p.shader = null
+        // arms (swing while walking, wave when picked)
+        val chosen = spots.getOrNull(pal.spot)?.key == selectedKey && selectedKey != null
+        val swing = if (pal.walking) sin(pal.phase) * w * 0.18f else 0f
+        p.color = Style.mix(look.shirt, Color.BLACK, 0.08f)
+        c.drawCircle(x - w * 0.55f, bodyTop + h * 0.26f + swing, w * 0.17f, p)
+        val wave = if (chosen) -h * 0.32f + sin(t * 14f) * w * 0.1f else -swing
+        c.drawCircle(x + w * 0.55f, bodyTop + h * 0.26f + wave, w * 0.17f, p)
         // head
-        val hrx = 8.2f * u; val hry = 8.6f * u
-        headOval.set(x - hrx, headY - hry, x + hrx, headY + hry)
-        // a bob sits behind the head, down to the chin
-        if (look.hairStyle == 2) {
-            val hs = RadialGradient(x - 2f * u, headY - hry, hrx * 1.8f, Style.mix(look.hair, Color.WHITE, 0.18f), Style.mix(look.hair, Color.BLACK, 0.2f), Shader.TileMode.CLAMP)
-            outlined(c, { pp -> tmp.set(x - hrx - 1.8f * u, headY - hry - 1.2f * u, x + hrx + 1.8f * u, headY + 6.5f * u); c.drawRoundRect(tmp, 6.5f * u, 6.5f * u, pp) }, look.hair, edge, hs)
-        }
-        // ears (hidden under longer hair)
-        if (look.hairStyle != 2 && look.hairStyle != 3) for (side in intArrayOf(-1, 1)) {
-            val ex = x + side * hrx * 0.96f - f * 0.8f * u
-            outlined(c, { pp -> c.drawCircle(ex, headY + 1.2f * u, 2f * u, pp) }, look.skin, edge)
-        }
-        val skinShade = RadialGradient(x - 2.5f * u, headY - 3.5f * u, hrx * 1.5f,
-            intArrayOf(Style.mix(look.skin, Color.WHITE, 0.25f), look.skin, Style.mix(look.skin, Color.BLACK, 0.12f)),
-            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-        outlined(c, { pp -> c.drawOval(headOval, pp) }, look.skin, edge, skinShade)
-
-        // hair on top
-        drawHair(c, look, x, headY, hrx, hry, u, f, edge)
-
-        // face, turned a little toward where they're going
-        val fx = x + f * 1.5f * u
-        val ey = headY + 0.8f * u
-        val eyeGap = 3.1f * u
-        val blink = ((now / 2900L + look.hashCode()) % 6L == 0L) && (now % 2900L) < 130L
-        // brows
-        line.color = Style.mix(look.hair, Color.BLACK, 0.25f); line.strokeWidth = 1.1f * u
-        for (side in intArrayOf(-1, 1)) {
-            val bx = fx + side * eyeGap
-            val lift = if (chosen) -0.8f * u else 0f
-            c.drawLine(bx - 1.5f * u, ey - 3.3f * u + lift + side * look.browTilt * u, bx + 1.5f * u, ey - 3.3f * u + lift - side * look.browTilt * u, line)
-        }
-        // eyes
-        for (side in intArrayOf(-1, 1)) {
-            val ex = fx + side * eyeGap
-            if (blink || (chosen && hopT in 0f..1f)) {
-                line.color = 0xFF2A2330.toInt(); line.strokeWidth = 1f * u
-                tmp.set(ex - 1.4f * u, ey - 1f * u, ex + 1.4f * u, ey + 1f * u); c.drawArc(tmp, 200f, 140f, false, line)
-            } else {
-                p.color = Color.WHITE; tmp.set(ex - 1.6f * u, ey - 2f * u, ex + 1.6f * u, ey + 2f * u); c.drawOval(tmp, p)
-                p.color = look.eyes; tmp.set(ex - 1.15f * u + f * 0.35f * u, ey - 1.6f * u, ex + 1.15f * u + f * 0.35f * u, ey + 1.7f * u); c.drawOval(tmp, p)
-                p.color = 0xFF16121A.toInt(); tmp.inset(0.45f * u, 0.55f * u); c.drawOval(tmp, p)
-                p.color = Color.WHITE; c.drawCircle(ex - 0.35f * u + f * 0.35f * u, ey - 0.75f * u, 0.45f * u, p)
+        val hr = w * 0.62f
+        val hx = x; val hy = bodyTop - hr * 0.72f
+        p.color = look.skin; c.drawCircle(hx, hy, hr, p)
+        // hair
+        p.color = look.hair
+        when (look.hairStyle) {
+            0 -> { tmp.set(hx - hr, hy - hr * 1.05f, hx + hr, hy + hr * 0.2f); c.drawArc(tmp, 180f, 180f, true, p) }
+            1 -> { tmp.set(hx - hr * 1.05f, hy - hr * 1.1f, hx + hr * 1.05f, hy + hr * 0.4f); c.drawArc(tmp, 170f, 200f, true, p) }
+            2 -> { tmp.set(hx - hr, hy - hr * 1.05f, hx + hr, hy + hr * 0.1f); c.drawArc(tmp, 180f, 180f, true, p); c.drawCircle(hx, hy - hr * 1.05f, hr * 0.38f, p) }
+            3 -> {
+                path.reset(); path.moveTo(hx - hr, hy - hr * 0.1f)
+                for (k in 0..3) { val a = hx - hr + k * hr * 0.5f; path.lineTo(a + hr * 0.25f, hy - hr * 1.35f); path.lineTo(a + hr * 0.5f, hy - hr * 0.55f) }
+                path.lineTo(hx + hr, hy - hr * 0.1f); path.close(); c.drawPath(path, p)
             }
+            else -> {
+                // a cap in the shirt colour
+                p.color = Style.mix(look.shirt, Color.BLACK, 0.15f)
+                tmp.set(hx - hr, hy - hr * 1.05f, hx + hr, hy + hr * 0.15f); c.drawArc(tmp, 180f, 180f, true, p)
+                tmp.set(hx + pal.facing * hr * 0.1f - hr * 0.2f, hy - hr * 0.32f, hx + pal.facing * hr * 1.35f, hy - hr * 0.08f)
+                if (pal.facing < 0) tmp.set(hx - hr * 1.35f, hy - hr * 0.32f, hx + hr * 0.2f, hy - hr * 0.08f)
+                c.drawRoundRect(tmp, hr * 0.12f, hr * 0.12f, p)
+            }
+        }
+        // face: eyes look where they're going
+        val ex = hx + pal.facing * hr * 0.18f
+        val blink = ((now / 3200L + pal.look.hashCode()) % 7L == 0L) && (now % 3200L) < 140L
+        p.color = 0xFF2A2A30.toInt()
+        if (blink) {
+            c.drawRect(ex - hr * 0.42f, hy + hr * 0.05f, ex - hr * 0.18f, hy + hr * 0.13f, p)
+            c.drawRect(ex + hr * 0.18f, hy + hr * 0.05f, ex + hr * 0.42f, hy + hr * 0.13f, p)
+        } else {
+            tmp.set(ex - hr * 0.38f, hy - hr * 0.1f, ex - hr * 0.2f, hy + hr * 0.26f); c.drawOval(tmp, p)
+            tmp.set(ex + hr * 0.2f, hy - hr * 0.1f, ex + hr * 0.38f, hy + hr * 0.26f); c.drawOval(tmp, p)
         }
         if (look.glasses) {
-            line.color = 0xFF2E2A33.toInt(); line.strokeWidth = 0.8f * u
-            for (side in intArrayOf(-1, 1)) { tmp.set(fx + side * eyeGap - 2.4f * u, ey - 2.3f * u, fx + side * eyeGap + 2.4f * u, ey + 2.1f * u); c.drawRoundRect(tmp, 1.2f * u, 1.2f * u, line) }
-            c.drawLine(fx - eyeGap + 2.4f * u, ey - 0.6f * u, fx + eyeGap - 2.4f * u, ey - 0.6f * u, line)
+            p.style = Paint.Style.STROKE; p.strokeWidth = max(dp(0.8f) * sc, 1f)
+            c.drawCircle(ex - hr * 0.29f, hy + hr * 0.08f, hr * 0.24f, p); c.drawCircle(ex + hr * 0.29f, hy + hr * 0.08f, hr * 0.24f, p)
+            p.style = Paint.Style.FILL
         }
-        // nose
-        line.color = Style.mix(look.skin, Color.BLACK, 0.3f); line.strokeWidth = 0.9f * u
-        tmp.set(fx - 1f * u + f * 0.5f * u, ey + 1.6f * u, fx + 1f * u + f * 0.5f * u, ey + 3.4f * u); c.drawArc(tmp, 20f, 140f, false, line)
-        // cheeks
-        p.color = Style.alpha(0xFFFF7E8E.toInt(), 0.28f)
-        c.drawCircle(fx - eyeGap - 1.2f * u, ey + 3.2f * u, 1.6f * u, p); c.drawCircle(fx + eyeGap + 1.2f * u, ey + 3.2f * u, 1.6f * u, p)
-        // mustache for some
-        if (look.mustache) {
-            p.color = look.hair
-            tmp.set(fx - 2.6f * u, ey + 3.6f * u, fx - 0.1f * u, ey + 5f * u); c.drawRoundRect(tmp, 0.7f * u, 0.7f * u, p)
-            tmp.set(fx + 0.1f * u, ey + 3.6f * u, fx + 2.6f * u, ey + 5f * u); c.drawRoundRect(tmp, 0.7f * u, 0.7f * u, p)
-        }
-        // mouth: a smile, a big open one when their app is picked
-        if (chosen) {
-            p.color = 0xFF8C2A3C.toInt(); tmp.set(fx - 2.1f * u, ey + 3.9f * u, fx + 2.1f * u, ey + 7f * u); c.drawArc(tmp, 0f, 180f, true, p)
-            p.color = 0xFFFF8A9A.toInt(); tmp.set(fx - 1.2f * u, ey + 5.6f * u, fx + 1.2f * u, ey + 7f * u); c.drawArc(tmp, 0f, 180f, true, p)
-        } else {
-            line.color = 0xFF6E2B3A.toInt(); line.strokeWidth = 0.95f * u
-            tmp.set(fx - 1.9f * u, ey + 3.2f * u, fx + 1.9f * u, ey + 5.6f * u); c.drawArc(tmp, 25f, 130f, false, line)
-        }
+        p.color = Style.alpha(0xFFFF7A8A.toInt(), 0.45f)
+        c.drawCircle(ex - hr * 0.55f, hy + hr * 0.42f, hr * 0.16f, p); c.drawCircle(ex + hr * 0.55f, hy + hr * 0.42f, hr * 0.16f, p)
+        // smile
+        p.style = Paint.Style.STROKE; p.strokeWidth = max(dp(0.9f) * sc, 1f); p.color = 0xFF2A2A30.toInt(); p.strokeCap = Paint.Cap.ROUND
+        tmp.set(ex - hr * 0.2f, hy + hr * 0.22f, ex + hr * 0.2f, hy + hr * 0.5f)
+        c.drawArc(tmp, 20f, 140f, false, p)
+        p.style = Paint.Style.FILL; p.strokeCap = Paint.Cap.BUTT
         c.restore()
 
-        if (pal.emote >= 0 && now < pal.emoteUntil) drawEmote(c, x + f * 6f * u, headY - hry - 6f * u, sc, pal.emote, ((pal.emoteUntil - now) / 1800f))
-    }
-
-    private fun drawHair(c: Canvas, look: PalLook, x: Float, hy: Float, hrx: Float, hry: Float, u: Float, f: Float, edge: Float) {
-        val hair = look.hair
-        val shade = RadialGradient(x - 2f * u, hy - hry, hrx * 1.6f, Style.mix(hair, Color.WHITE, 0.2f), Style.mix(hair, Color.BLACK, 0.15f), Shader.TileMode.CLAMP)
-        // the cap of hair: the head shape grown a little, cut off at the forehead
-        fun cap(forehead: Float, grow: Float, sideDrop: Float) {
-            c.save()
-            tmp2.set(x - hrx - grow, hy - hry - grow * 1.2f, x + hrx + grow, hy + hry)
-            c.clipRect(tmp2.left - edge, tmp2.top - edge, tmp2.right + edge, hy + forehead)
-            outlined(c, { pp -> c.drawOval(tmp2, pp) }, hair, edge, shade)
-            c.restore()
-            // sideburns / sides down past the ears
-            if (sideDrop > 0f) for (side in intArrayOf(-1, 1)) {
-                outlined(c, { pp -> tmp.set(x + side * hrx - 1.9f * u - side * 0.2f * u, hy + forehead - 1f * u, x + side * hrx + 1.9f * u - side * 0.2f * u, hy + forehead + sideDrop); c.drawRoundRect(tmp, 1.9f * u, 1.9f * u, pp) }, hair, edge)
-            }
-        }
-        when (look.hairStyle) {
-            0 -> cap(-3.2f * u, 1.0f * u, 0f)                            // short crop
-            1 -> { cap(-3.6f * u, 1.1f * u, 0f)                           // side part with a swoop
-                outlined(c, { pp -> tmp.set(x - f * 1f * u - 5.5f * u, hy - hry - 1.8f * u, x - f * 1f * u + 4f * u, hy - 3.2f * u); c.drawOval(tmp, pp) }, hair, edge, shade) }
-            2 -> cap(-2.6f * u, 1.6f * u, 0f)                            // bob (the back part is behind the head)
-            3 -> cap(-3f * u, 1.4f * u, 0f)                              // long (the back part is behind the body)
-            4 -> { cap(-3.4f * u, 1.1f * u, 0f)                           // ponytail
-                outlined(c, { pp -> c.drawCircle(x - f * (hrx + 2f * u), hy - 2.5f * u, 3.4f * u, pp) }, hair, edge, shade)
-                p.color = look.shirt; c.drawCircle(x - f * (hrx + 0.2f * u), hy - 3f * u, 1.2f * u, p) }
-            5 -> { // spikes
-                path.reset()
-                val top = hy - hry + 0.5f * u
-                path.moveTo(x - hrx - 0.5f * u, hy - 2.5f * u)
-                for (k in 0 until 5) {
-                    val bx = x - hrx + k * (2 * hrx) / 5f
-                    path.lineTo(bx + hrx / 5f, top - 4.2f * u - (if (k == 2) 1.2f * u else 0f))
-                    path.lineTo(bx + 2 * hrx / 5f, top + 1.6f * u)
-                }
-                path.lineTo(x + hrx + 0.5f * u, hy - 2.5f * u); path.close()
-                outlined(c, { pp -> c.drawPath(path, pp) }, hair, edge, shade)
-                cap(-3.4f * u, 0.8f * u, 0f)
-            }
-            6 -> { // curls
-                val r = Random(look.hashCode())
-                for (k in 0 until 11) {
-                    val a = (PI * (1.0 + k / 10.0)).toFloat()
-                    val cx2 = x + cos(a) * hrx * 0.98f; val cy2 = hy - 1f * u + sin(a) * hry * 1.0f
-                    outlined(c, { pp -> c.drawCircle(cx2, cy2, (3.2f + r.nextFloat()) * u, pp) }, hair, edge, shade)
-                }
-                cap(-3.4f * u, 0.6f * u, 0f)
-            }
-            else -> { // a cap in a contrasting colour, brim facing forward
-                val capCol = look.capColor
-                c.save()
-                tmp2.set(x - hrx - 0.8f * u, hy - hry - 1.2f * u, x + hrx + 0.8f * u, hy + hry)
-                c.clipRect(tmp2.left - edge, tmp2.top - edge, tmp2.right + edge, hy - 2.6f * u)
-                outlined(c, { pp -> c.drawOval(tmp2, pp) }, capCol, edge)
-                c.restore()
-                outlined(c, { pp -> tmp.set(x + f * 2f * u - 6f * u, hy - 3.8f * u, x + f * 9.5f * u - (if (f < 0) -3f * u else 0f), hy - 1.9f * u)
-                    if (f < 0) tmp.set(x - 9.5f * u, hy - 3.8f * u, x - f * 2f * u + 6f * u - 6f * u, hy - 1.9f * u)
-                    c.drawRoundRect(tmp, 1f * u, 1f * u, pp) }, Style.mix(capCol, Color.BLACK, 0.15f), edge)
-                p.color = Color.WHITE; c.drawCircle(x, hy - hry - 0.2f * u, 1f * u, p)
-            }
-        }
+        if (pal.emote >= 0 && now < pal.emoteUntil) drawEmote(c, hx, hy - hr * 1.6f - dp(8f) * sc, sc, pal.emote, ((pal.emoteUntil - now) / 1800f))
     }
 
     private fun drawEmote(c: Canvas, x: Float, y: Float, sc: Float, kind: Int, life: Float) {
