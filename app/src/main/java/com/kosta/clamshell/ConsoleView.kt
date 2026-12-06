@@ -76,6 +76,35 @@ abstract class ConsoleView(context: Context) : View(context) {
     /** Depth actually in use (none without the tilt sensor). */
     protected val depthNow get() = if (tiltEnabled) depth3d else 0f
     private val boxBack = RectF()
+    /** Wall colours for the 3D box (ceiling, left, right, floor), taken from the top picture's edges. */
+    private val wallCols = IntArray(4) { Color.GRAY }
+
+    private fun sampleWalls(b: Bitmap, m: Int) {
+        val w = b.width; val h = b.height
+        fun avg(x0: Int, y0: Int, x1: Int, y1: Int): Int {
+            var r = 0L; var g = 0L; var bl = 0L; var n = 0
+            val sx = ((x1 - x0) / 24).coerceAtLeast(1); val sy = ((y1 - y0) / 24).coerceAtLeast(1)
+            var y = y0
+            while (y < y1) {
+                var x = x0
+                while (x < x1) {
+                    val c = b.getPixel(x.coerceIn(0, w - 1), y.coerceIn(0, h - 1))
+                    r += Color.red(c); g += Color.green(c); bl += Color.blue(c); n++
+                    x += sx
+                }
+                y += sy
+            }
+            if (n == 0) return pal.topB
+            return Color.rgb((r / n).toInt(), (g / n).toInt(), (bl / n).toInt())
+        }
+        val band = ((minOf(w, h) - 2 * m) * 0.08f).toInt().coerceAtLeast(2)
+        runCatching {
+            wallCols[0] = avg(m, m, w - m, m + band)              // ceiling: top edge
+            wallCols[1] = avg(m, m, m + band, h - m)              // left
+            wallCols[2] = avg(w - m - band, m, w - m, h - m)      // right
+            wallCols[3] = avg(m, h - m - band, w - m, h - m)      // floor: bottom edge
+        }.onFailure { for (i in 0..3) wallCols[i] = pal.topB }
+    }
     private val wallPath = android.graphics.Path()
     var updateAvailable = false
         set(v) { field = v; invalidate() }
@@ -174,18 +203,17 @@ abstract class ConsoleView(context: Context) : View(context) {
         edge(b.left, 0f, b.left + ao, 0f, b.left, b.top, b.left + ao, b.bottom)
         edge(b.right, 0f, b.right - ao, 0f, b.right - ao, b.top, b.right, b.bottom)
         // the four inside walls
-        val base = pal.topB
-        fun wall(x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float, dark: Float) {
+        fun wall(x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float, dark: Float, base: Int) {
             wallPath.reset(); wallPath.moveTo(x0, y0); wallPath.lineTo(x1, y1); wallPath.lineTo(x2, y2); wallPath.lineTo(x3, y3); wallPath.close()
             p.color = Color.BLACK
             p.shader = LinearGradient((x0 + x1) / 2f, (y0 + y1) / 2f, (x2 + x3) / 2f, (y2 + y3) / 2f,
                 Style.mix(base, Color.BLACK, (dark - 0.1f).coerceAtLeast(0f)), Style.mix(base, Color.BLACK, dark + 0.12f), Shader.TileMode.CLAMP)
             c.drawPath(wallPath, p); p.shader = null
         }
-        wall(s.left, s.top, s.right, s.top, b.right, b.top, b.left, b.top, 0.42f)          // ceiling
-        wall(s.left, s.top, s.left, s.bottom, b.left, b.bottom, b.left, b.top, 0.28f)       // left
-        wall(s.right, s.top, s.right, s.bottom, b.right, b.bottom, b.right, b.top, 0.34f)   // right
-        wall(s.left, s.bottom, s.right, s.bottom, b.right, b.bottom, b.left, b.bottom, 0.12f) // floor
+        wall(s.left, s.top, s.right, s.top, b.right, b.top, b.left, b.top, 0.42f, wallCols[0])          // ceiling
+        wall(s.left, s.top, s.left, s.bottom, b.left, b.bottom, b.left, b.top, 0.28f, wallCols[1])       // left
+        wall(s.right, s.top, s.right, s.bottom, b.right, b.bottom, b.right, b.top, 0.34f, wallCols[2])   // right
+        wall(s.left, s.bottom, s.right, s.bottom, b.right, b.bottom, b.left, b.bottom, 0.12f, wallCols[3]) // floor
         // creases
         p.style = Paint.Style.STROKE; p.strokeWidth = dp(1f); p.color = if (pal.dark) 0x18FFFFFF else 0x30FFFFFF
         c.drawRect(b, p)
@@ -322,6 +350,7 @@ abstract class ConsoleView(context: Context) : View(context) {
         val tb = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
         runCatching { theme.buildTop(Canvas(tb), tw.toFloat(), th.toFloat(), pal, dens) }
         topBg?.recycle(); topBg = tb
+        sampleWalls(tb, m.toInt())
 
         val bw = botScreen.width().toInt().coerceAtLeast(1)
         val bh = botScreen.height().toInt().coerceAtLeast(1)

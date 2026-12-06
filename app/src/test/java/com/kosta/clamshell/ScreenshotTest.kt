@@ -172,6 +172,7 @@ class ScreenshotTest {
         org.junit.Assert.assertTrue(t is ImportedTheme)
         shotTheme("8_imported_theme", 0, t, 4) { it.debugSelect("Viber") }
         shotTheme("8b_imported_clock", 3, t, 4) { it.debugSettle() }
+        shotTheme("8c_imported_3d", 0, t, 4) { it.applySettings(Style.SHELLS[0], t, false, true, false, 4); it.debugSelect("Viber"); it.depth3d = 0.8f; it.debugTilt(-0.8f, 0.3f) }
     }
 
     private fun render(name: String, v: ConsoleView, setup: () -> Unit = {}) {
