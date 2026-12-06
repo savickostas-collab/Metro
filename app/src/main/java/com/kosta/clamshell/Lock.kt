@@ -387,67 +387,72 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
 
         drawTable(canvas, w, h, bDy, bDz, bNy, bNz, tb)
 
+        // the console has a real shell around its screens; the camera zooms past it at the end
+        val m = dp(24f); val rad = dp(30f)
+
         // soft shadow under the console
-        val pad = dp(26f)
-        proj(dstPts, 0, -pad, bDy, bDz, bNy, bNz, -dp(10f), -tb, w, h)
-        proj(dstPts, 2, w + pad, bDy, bDz, bNy, bNz, -dp(10f), -tb, w, h)
-        proj(dstPts, 4, w + pad, bDy, bDz, bNy, bNz, hb + pad, -tb, w, h)
-        proj(dstPts, 6, -pad, bDy, bDz, bNy, bNz, hb + pad, -tb, w, h)
-        p.reset(); p.isAntiAlias = true; p.color = Style.alpha(Color.BLACK, 0.5f * (1f - zoomT))
+        val pad = dp(20f)
+        proj(dstPts, 0, -m - pad, bDy, bDz, bNy, bNz, -dp(10f), -tb, w, h)
+        proj(dstPts, 2, w + m + pad, bDy, bDz, bNy, bNz, -dp(10f), -tb, w, h)
+        proj(dstPts, 4, w + m + pad, bDy, bDz, bNy, bNz, hb + m + pad, -tb, w, h)
+        proj(dstPts, 6, -m - pad, bDy, bDz, bNy, bNz, hb + m + pad, -tb, w, h)
+        p.reset(); p.isAntiAlias = true; p.color = Style.alpha(Color.BLACK, 0.55f * (1f - zoomT))
         p.maskFilter = android.graphics.BlurMaskFilter(dp(22f) * pScale + 1f, android.graphics.BlurMaskFilter.Blur.NORMAL)
         canvas.drawPath(quadPath(dstPts), p); p.maskFilter = null
 
-        // base: thickness first, then its face
-        proj(dstPts, 0, 0f, bDy, bDz, bNy, bNz, hb, 0f, w, h)
-        proj(dstPts, 2, w, bDy, bDz, bNy, bNz, hb, 0f, w, h)
-        proj(dstPts, 4, w, bDy, bDz, bNy, bNz, hb, -tb, w, h)
-        proj(dstPts, 6, 0f, bDy, bDz, bNy, bNz, hb, -tb, w, h)
-        p.reset(); p.isAntiAlias = true; p.color = Color.BLACK
-        p.shader = LinearGradient(0f, minOf(dstPts[1], dstPts[7]), 0f, maxOf(dstPts[5], dstPts[7]) + 1f, shell.base, shell.lo, Shader.TileMode.CLAMP)
-        canvas.drawPath(quadPath(dstPts), p); p.shader = null
-        srcPts[0] = 0f; srcPts[1] = hy; srcPts[2] = w; srcPts[3] = hy; srcPts[4] = w; srcPts[5] = h; srcPts[6] = 0f; srcPts[7] = h
-        proj(dstPts, 0, 0f, bDy, bDz, bNy, bNz, 0f, 0f, w, h)
-        proj(dstPts, 2, w, bDy, bDz, bNy, bNz, 0f, 0f, w, h)
-        proj(dstPts, 4, w, bDy, bDz, bNy, bNz, hb, 0f, w, h)
-        proj(dstPts, 6, 0f, bDy, bDz, bNy, bNz, hb, 0f, w, h)
+        // base: its underside first (gives it thickness), then the top with its screen
+        srcPts[0] = -m; srcPts[1] = hy; srcPts[2] = w + m; srcPts[3] = hy; srcPts[4] = w + m; srcPts[5] = h + m; srcPts[6] = -m; srcPts[7] = h + m
+        slab(canvas, RectF(-m, hy, w + m, h + m), rad, false, bDy, bDz, bNy, bNz, 0f, hb + m, -tb, w, h)
+        proj(dstPts, 0, -m, bDy, bDz, bNy, bNz, 0f, 0f, w, h)
+        proj(dstPts, 2, w + m, bDy, bDz, bNy, bNz, 0f, 0f, w, h)
+        proj(dstPts, 4, w + m, bDy, bDz, bNy, bNz, hb + m, 0f, w, h)
+        proj(dstPts, 6, -m, bDy, bDz, bNy, bNz, hb + m, 0f, w, h)
         canvas.save()
         mx.setPolyToPoly(srcPts, 0, dstPts, 0, 4); canvas.concat(mx)
+        drawBezel(canvas, RectF(-m, hy, w + m, h + m), rad, false)
+        canvas.save()
         canvas.clipRect(0f, hy, w, h)
         drawFrame(canvas)
-        val shade = (1f - bDz.let { 1f - it }) * 0.0f + (1f - bDy) * 0.35f
+        val shade = (1f - bDy) * 0.35f
         if (shade > 0.01f) { p.reset(); p.color = Style.alpha(Color.BLACK, shade); canvas.drawRect(0f, hy, w, h, p) }
-        // the closed lid's shadow on the base as it lifts
         if (pTheta < 60f && openAt != 0L) { p.reset(); p.color = Style.alpha(Color.BLACK, 0.35f * (1f - pTheta / 60f)); canvas.drawRect(0f, hy, w, h, p) }
         canvas.restore()
+        screenRim(canvas, RectF(0f, hy, w, h))
+        canvas.restore()
 
-        // lid: its far edge (thickness), then whichever face we can see
-        proj(dstPts, 0, 0f, lDy, lDz, lNy, lNz, hy, 0f, w, h)
-        proj(dstPts, 2, w, lDy, lDz, lNy, lNz, hy, 0f, w, h)
-        proj(dstPts, 4, w, lDy, lDz, lNy, lNz, hy, tl, w, h)
-        proj(dstPts, 6, 0f, lDy, lDz, lNy, lNz, hy, tl, w, h)
-        p.reset(); p.isAntiAlias = true; p.color = Style.mix(shell.base, shell.lo, 0.5f)
-        canvas.drawPath(quadPath(dstPts), p)
-        srcPts[0] = 0f; srcPts[1] = 0f; srcPts[2] = w; srcPts[3] = 0f; srcPts[4] = w; srcPts[5] = hy; srcPts[6] = 0f; srcPts[7] = hy
-        proj(dstPts, 0, 0f, lDy, lDz, lNy, lNz, hy, 0f, w, h)
-        proj(dstPts, 2, w, lDy, lDz, lNy, lNz, hy, 0f, w, h)
-        proj(dstPts, 4, w, lDy, lDz, lNy, lNz, 0f, 0f, w, h)
-        proj(dstPts, 6, 0f, lDy, lDz, lNy, lNz, 0f, 0f, w, h)
+        // lid: the far side's silhouette first (thickness), then whichever side we can see
+        srcPts[0] = -m; srcPts[1] = -m; srcPts[2] = w + m; srcPts[3] = -m; srcPts[4] = w + m; srcPts[5] = hy; srcPts[6] = -m; srcPts[7] = hy
+        proj(dstPts, 0, -m, lDy, lDz, lNy, lNz, hy + m, 0f, w, h)
+        proj(dstPts, 2, w + m, lDy, lDz, lNy, lNz, hy + m, 0f, w, h)
+        proj(dstPts, 4, w + m, lDy, lDz, lNy, lNz, 0f, 0f, w, h)
+        proj(dstPts, 6, -m, lDy, lDz, lNy, lNz, 0f, 0f, w, h)
+        val lidFront = area(dstPts) > 0f
+        slab(canvas, RectF(-m, -m, w + m, hy), rad, true, lDy, lDz, lNy, lNz, hy + m, 0f, if (lidFront) tl else 0f, w, h)
+        srcPts[0] = -m; srcPts[1] = -m; srcPts[2] = w + m; srcPts[3] = -m; srcPts[4] = w + m; srcPts[5] = hy; srcPts[6] = -m; srcPts[7] = hy
+        proj(dstPts, 0, -m, lDy, lDz, lNy, lNz, hy + m, 0f, w, h)
+        proj(dstPts, 2, w + m, lDy, lDz, lNy, lNz, hy + m, 0f, w, h)
+        proj(dstPts, 4, w + m, lDy, lDz, lNy, lNz, 0f, 0f, w, h)
+        proj(dstPts, 6, -m, lDy, lDz, lNy, lNz, 0f, 0f, w, h)
         val frontShowing = area(dstPts) > 0f
         if (!frontShowing) {
-            proj(dstPts, 0, 0f, lDy, lDz, lNy, lNz, hy, tl, w, h)
-            proj(dstPts, 2, w, lDy, lDz, lNy, lNz, hy, tl, w, h)
-            proj(dstPts, 4, w, lDy, lDz, lNy, lNz, 0f, tl, w, h)
-            proj(dstPts, 6, 0f, lDy, lDz, lNy, lNz, 0f, tl, w, h)
+            proj(dstPts, 0, -m, lDy, lDz, lNy, lNz, hy + m, tl, w, h)
+            proj(dstPts, 2, w + m, lDy, lDz, lNy, lNz, hy + m, tl, w, h)
+            proj(dstPts, 4, w + m, lDy, lDz, lNy, lNz, 0f, tl, w, h)
+            proj(dstPts, 6, -m, lDy, lDz, lNy, lNz, 0f, tl, w, h)
         }
         canvas.save()
         mx.setPolyToPoly(srcPts, 0, dstPts, 0, 4); canvas.concat(mx)
-        canvas.clipRect(0f, 0f, w, hy)
         if (frontShowing) {
+            drawBezel(canvas, RectF(-m, -m, w + m, hy), rad, true)
+            canvas.save()
+            canvas.clipRect(0f, 0f, w, hy)
             drawFrame(canvas)
-            val facing = (-lDy).coerceIn(0f, 1f)   // 1 when the lid looks straight at us
+            val facing = (-lDy).coerceIn(0f, 1f)
             val dim = (1f - facing) * 0.5f
             if (dim > 0.01f) { p.reset(); p.color = Style.alpha(Color.BLACK, dim); canvas.drawRect(0f, 0f, w, hy, p) }
-        } else drawLidBack(canvas, w, hy)
+            canvas.restore()
+            screenRim(canvas, RectF(0f, 0f, w, hy))
+        } else drawLidBack(canvas, RectF(-m, -m, w + m, hy), rad)
         canvas.restore()
 
         drawOverlay(canvas, now, w, h)
@@ -543,16 +548,69 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
         tp.clearShadowLayer()
     }
 
+    private val bezelPath = android.graphics.Path()
+
+    /** Fills a half's outline on a parallel plane [n] away, in the shell's shadow colour. */
+    private fun slab(c: Canvas, r: RectF, rad: Float, lid: Boolean, dY: Float, dZ: Float, nY: Float, nZ: Float,
+                     dAtTop: Float, dAtBottom: Float, n: Float, w: Float, h: Float) {
+        proj(dstPts, 0, r.left, dY, dZ, nY, nZ, dAtTop, n, w, h)
+        proj(dstPts, 2, r.right, dY, dZ, nY, nZ, dAtTop, n, w, h)
+        proj(dstPts, 4, r.right, dY, dZ, nY, nZ, dAtBottom, n, w, h)
+        proj(dstPts, 6, r.left, dY, dZ, nY, nZ, dAtBottom, n, w, h)
+        c.save()
+        mx.setPolyToPoly(srcPts, 0, dstPts, 0, 4); c.concat(mx)
+        p.reset(); p.isAntiAlias = true; p.color = Style.mix(shell.lo, Color.BLACK, 0.25f)
+        c.drawPath(shellPath(r, rad, lid), p)
+        c.restore()
+    }
+
+    /** Rounded outer corners on the far side only (the hinge side stays square). */
+    private fun shellPath(r: RectF, rad: Float, roundTop: Boolean): android.graphics.Path {
+        bezelPath.reset()
+        val radii = if (roundTop) floatArrayOf(rad, rad, rad, rad, 0f, 0f, 0f, 0f) else floatArrayOf(0f, 0f, 0f, 0f, rad, rad, rad, rad)
+        bezelPath.addRoundRect(r, radii, android.graphics.Path.Direction.CW)
+        return bezelPath
+    }
+
+    /** The shell around a screen. */
+    private fun drawBezel(c: Canvas, r: RectF, rad: Float, lid: Boolean) {
+        p.reset(); p.isAntiAlias = true; p.color = Color.BLACK
+        p.shader = LinearGradient(0f, r.top, 0f, r.bottom, if (lid) intArrayOf(shell.hi, shell.base) else intArrayOf(shell.base, shell.hi, shell.base), null, Shader.TileMode.CLAMP)
+        c.drawPath(shellPath(r, rad, lid), p); p.shader = null
+        // a soft highlight along the rounded edge
+        p.style = Paint.Style.STROKE; p.strokeWidth = dp(2f); p.color = Style.alpha(Color.WHITE, 0.28f)
+        val e = RectF(r); e.inset(dp(1.5f), dp(1.5f))
+        c.drawPath(shellPath(e, rad - dp(1.5f), lid), p)
+        p.style = Paint.Style.FILL
+    }
+
+    /** Dark lip where the screen sits in the shell. */
+    private fun screenRim(c: Canvas, r: RectF) {
+        p.reset(); p.isAntiAlias = true; p.style = Paint.Style.STROKE
+        p.strokeWidth = dp(5f); p.color = Style.alpha(Color.BLACK, 0.28f)
+        val e = RectF(r); e.inset(-dp(2.5f), -dp(2.5f)); c.drawRect(e, p)
+        p.strokeWidth = dp(1.2f); p.color = Style.alpha(Color.WHITE, 0.18f)
+        e.set(r); e.inset(-dp(5.6f), -dp(5.6f)); c.drawRect(e, p)
+        p.style = Paint.Style.FILL
+    }
+
     /** Outside of the lid, seen while it's still closed. */
-    private fun drawLidBack(c: Canvas, w: Float, hy: Float) {
-        val r = RectF(0f, 0f, w, hy)
+    private fun drawLidBack(c: Canvas, r: RectF, rad: Float) {
+        val w = r.width(); val hy = r.height()
+        c.save(); c.translate(r.left, r.top)
+        val path = shellPath(RectF(0f, 0f, w, hy), rad, true)
+        c.save(); c.clipPath(path)
         p.reset(); p.isAntiAlias = true
         p.style = Paint.Style.FILL; p.color = Color.BLACK
         p.shader = LinearGradient(0f, 0f, 0f, hy, intArrayOf(shell.lo, shell.base, shell.hi), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
-        c.drawRect(r, p); p.shader = null
+        c.drawRect(0f, 0f, w, hy, p); p.shader = null
         p.color = Color.BLACK
         p.shader = LinearGradient(0f, 0f, w, hy, intArrayOf(0x00FFFFFF, 0x30FFFFFF, 0x00FFFFFF), floatArrayOf(0.3f, 0.5f, 0.7f), Shader.TileMode.CLAMP)
-        c.drawRect(r, p); p.shader = null
+        c.drawRect(0f, 0f, w, hy, p); p.shader = null
+        c.restore()
+        p.style = Paint.Style.STROKE; p.strokeWidth = dp(2f); p.color = Style.alpha(Color.WHITE, 0.25f)
+        c.drawPath(shellPath(RectF(dp(1.5f), dp(1.5f), w - dp(1.5f), hy - dp(1.5f)), rad - dp(1.5f), true), p)
+        p.style = Paint.Style.FILL
         // embossed badge (drawn upside down so it reads correctly once flipped)
         c.save(); c.scale(1f, -1f, w / 2f, hy / 2f)
         val cx = w / 2f; val cy = hy / 2f
@@ -572,6 +630,7 @@ class LockView(context: Context, private val host: Host) : ConsoleView(context) 
             c.drawCircle(w - dp(40f), hy - dp(26f), dp(18f), p); p.shader = null
             p.color = Style.alpha(0xFFDDF4FF.toInt(), glow); c.drawCircle(w - dp(40f), hy - dp(26f), dp(4f), p)
         }
+        c.restore()
     }
 
     // debug for screenshots
