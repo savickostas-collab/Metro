@@ -29,7 +29,7 @@ import kotlin.math.sin
  * (store, camera, gallery, settings...). All drawn here in code: no third-party artwork.
  */
 object SystemIcons {
-    enum class Role { SHOP, CAMERA, GALLERY, SETTINGS, BROWSER, MESSAGES, PHONE, CONTACTS, CLOCK, CALENDAR, MUSIC, CALCULATOR, FILES, MAPS, MAIL, NOTES, WEATHER, BRIGHTNESS, ALERTS }
+    enum class Role { SHOP, CAMERA, GALLERY, SETTINGS, BROWSER, MESSAGES, PHONE, CONTACTS, CLOCK, CALENDAR, MUSIC, CALCULATOR, FILES, MAPS, MAIL, NOTES, WEATHER, BRIGHTNESS, ALERTS, GUITAR }
 
     private val PACKAGES: Map<String, Role> = mapOf(
         "com.android.vending" to Role.SHOP, "com.sec.android.app.samsungapps" to Role.SHOP,
@@ -107,6 +107,7 @@ object SystemIcons {
             Role.WEATHER -> weather(c)
             Role.BRIGHTNESS -> brightness(c)
             Role.ALERTS -> alerts(c)
+            Role.GUITAR -> guitar(c)
         }
         // soft top sheen shared by every icon
         p.reset(); p.isAntiAlias = true; p.color = Color.BLACK
@@ -367,6 +368,27 @@ object SystemIcons {
         solid(0xFFFF8A8A.toInt()); c.drawRect(15f, 4.8f, 17.4f, 6f, p)
         val tip = Path(); tip.moveTo(15f, 17.6f); tip.lineTo(17.4f, 17.6f); tip.lineTo(16.2f, 20.2f); tip.close()
         solid(0xFFF2D3A2.toInt()); c.drawPath(tip, p)
+        c.restore()
+    }
+
+    private fun guitar(c: Canvas) {
+        bg(c, 0xFFFF9A5A.toInt(), 0xFFD9472B.toInt())
+        c.save(); c.rotate(-38f, 12f, 12f)
+        // neck and head
+        solid(0x47000000); c.drawRect(11f, 1.6f, 13f, 12.6f, p)
+        solid(0xFF3A2416.toInt()); c.drawRect(11f, 1f, 13f, 12f, p)
+        solid(0xFF2B1A10.toInt()); c.drawRoundRect(RectF(10.2f, -0.6f, 13.8f, 2.6f), 0.7f, 0.7f, p)
+        solid(0xFFCFD3D8.toInt()); for (k in 0..2) c.drawRect(11f, 3.4f + k * 2.6f, 13f, 3.75f + k * 2.6f, p)
+        // body: two rounded bouts
+        val b = Path()
+        b.addOval(RectF(7.4f, 10f, 16.6f, 17.2f), Path.Direction.CW)
+        b.addOval(RectF(6f, 14.2f, 18f, 23.6f), Path.Direction.CW)
+        val u = Path(); u.op(b, Path.Op.UNION)
+        raised(c, u, 10f, 23.6f, 0xFFF6CF8E.toInt(), 0xFFD9A35A.toInt(), 0.35f)
+        solid(0xFF2A1A0C.toInt()); c.drawCircle(12f, 15.2f, 1.9f, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 0.4f; p.color = 0xFF8A5A2A.toInt(); c.drawCircle(12f, 15.2f, 2.5f, p); p.style = Paint.Style.FILL
+        solid(0xFF2B1A10.toInt()); c.drawRoundRect(RectF(9.6f, 19.6f, 14.4f, 20.8f), 0.4f, 0.4f, p)
+        solid(0xBBFFFFFF.toInt()); for (k in 0..3) c.drawRect(11.25f + k * 0.5f, 2f, 11.45f + k * 0.5f, 20.2f, p)
         c.restore()
     }
 

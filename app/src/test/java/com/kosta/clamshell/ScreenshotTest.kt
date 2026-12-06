@@ -89,6 +89,13 @@ class ScreenshotTest {
         render("18b_player_empty", v2)
     }
 
+    @Test fun guitar() {
+        val act = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val v = GuitarView(act, object : GuitarView.Host { override fun sfx(id: Int) {}; override fun close() {} }, GuitarSynth())
+        v.applyTheme(Style.SHELLS[2], Themes.BUILTIN[0], false, false)
+        render("19_guitar", v) { v.debugStrum() }
+    }
+
     @Test fun systemIcons() {
         val roles = SystemIcons.Role.values()
         val sz = 200; val g = 24; val cols = 6

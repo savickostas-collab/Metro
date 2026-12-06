@@ -300,7 +300,8 @@ class HomeActivity : Activity(), HomeView.Host {
         try {
             val opts = ActivityOptions.makeScaleUpAnimation(view, bounds.left, bounds.top, bounds.width(), bounds.height()).toBundle()
             bgm.pause()
-            launcherApps.startMainActivity(cn, app.user, bounds, opts)
+            if (cn.packageName == packageName) startActivity(Intent().setComponent(cn), opts)
+            else launcherApps.startMainActivity(cn, app.user, bounds, opts)
         } catch (t: Throwable) {
             Toast.makeText(this, "Couldn't open ${app.label}", Toast.LENGTH_SHORT).show()
             view.onReturn()
@@ -309,6 +310,7 @@ class HomeActivity : Activity(), HomeView.Host {
 
     override fun showAppInfo(app: AppEntry, bounds: Rect) {
         val cn = app.component ?: return
+        if (cn.packageName == packageName) { Toast.makeText(this, "${app.label} is built into Clamshell", Toast.LENGTH_SHORT).show(); return }
         runCatching { launcherApps.startAppDetailsActivity(cn, app.user, bounds, null) }
     }
 

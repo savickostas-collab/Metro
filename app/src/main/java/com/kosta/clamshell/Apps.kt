@@ -117,10 +117,22 @@ class AppRepository(private val ctx: Context) {
                 out.add(AppEntry(key, label, subtitle, icon, cn, user, isSystem, info))
             }
         }
+        // Clamshell's own built-in apps
+        val gcn = ComponentName(ctx, GuitarActivity::class.java)
+        out.add(AppEntry(BUILTIN_GUITAR, "Guitar", "Clamshell · strum with the S Pen",
+            CustomIcons.load(ctx, BUILTIN_GUITAR)?.let { IconRenderer.round(it, iconPx, recycle = true) }
+                ?: IconRenderer.round(SystemIcons.render(SystemIcons.Role.GUITAR, iconPx), iconPx, recycle = true), gcn, me, true, BUILTIN))
         return out
     }
 
+    companion object {
+        const val BUILTIN = "builtin"
+        const val BUILTIN_GUITAR = "builtin:guitar"
+    }
+
     fun bannerIcon(app: AppEntry, px: Int): Bitmap? {
+        if (app.source == BUILTIN) return CustomIcons.load(ctx, app.key)?.let { IconRenderer.round(it, px, recycle = true) }
+            ?: IconRenderer.round(SystemIcons.render(SystemIcons.Role.GUITAR, px), px, recycle = true)
         val info = app.source as? LauncherActivityInfo ?: return null
         return runCatching { iconFor(app.key, info, app.user ?: Process.myUserHandle(), px) }.getOrNull()
     }
